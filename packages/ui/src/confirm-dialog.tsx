@@ -21,6 +21,8 @@ export interface ConfirmDialogProps {
   icon?: JSX.Element;
   tone?: ConfirmDialogTone;
   confirmLabel: JSX.Element;
+  secondaryLabel?: JSX.Element;
+  onSecondary?: () => void;
   pendingLabel?: string;
   cancelLabel?: string;
   pending?: boolean;
@@ -28,6 +30,7 @@ export interface ConfirmDialogProps {
   initialFocus?: "confirm" | "cancel" | "field";
   confirmRef?: (element: HTMLButtonElement) => void;
   restoreFocusTarget?: HTMLElement | null | undefined;
+  class?: string | undefined;
 }
 
 export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
@@ -67,7 +70,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
       <AlertDialog.Portal>
         <AlertDialog.Overlay class="ui-confirm-dialog-overlay">
           <AlertDialog.Content
-            class="ui-confirm-dialog"
+            class={props.class ? `ui-confirm-dialog ${props.class}` : "ui-confirm-dialog"}
             data-tone={tone()}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
@@ -141,6 +144,13 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
                 >
                   {props.cancelLabel ?? t("common.cancel")}
                 </Button>
+              </Show>
+              <Show when={props.onSecondary}>
+                {(secondary) => (
+                  <Button variant="outline" type="button" disabled={pending()} onClick={() => secondary()()}>
+                    {props.secondaryLabel}
+                  </Button>
+                )}
               </Show>
               <Button
                 ref={(element: HTMLButtonElement) => {

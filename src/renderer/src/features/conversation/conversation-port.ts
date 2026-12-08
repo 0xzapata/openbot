@@ -9,6 +9,7 @@ export interface ConversationPort {
     | "listAgentNotificationLevels"
     | "askSideQuestion"
     | "saveSkillSuggestion"
+    | "retryTurn"
     | "setAgentSessionSetting"
     | "resetAgentSessionSetting"
     | "onScopedEvent"
@@ -30,8 +31,10 @@ export interface ConversationPort {
   browser: Pick<
     OpenBotDesktopApi["browser"],
     | "capturePreview"
+    | "closeWindow"
     | "finishLocalSignIn"
     | "onLiveViewEvent"
+    | "onWindowEvent"
     | "openLocalSignIn"
     | "sendLiveViewInput"
     | "startLiveView"

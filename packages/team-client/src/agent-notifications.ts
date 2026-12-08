@@ -1,4 +1,4 @@
-import { agentProviderName } from "@openbot/contracts/agent-providers";
+import { type AgentProviderId, agentProviderName } from "@openbot/contracts/agent-providers";
 import type {
   AgentEvent,
   AgentRuntimeSnapshot,
@@ -48,6 +48,41 @@ export function notificationForUsageLimit(
       : translate("notification.usageLimit.body", { count }),
     agentId: event.agentId,
     threadId: agents.find((agent) => agent.id === event.agentId)?.threadId ?? null,
+  };
+}
+
+export interface ProviderSignInWaitNotice {
+  type: "provider-sign-in-wait";
+  agentId: string;
+  provider: AgentProviderId;
+}
+
+export interface McpSignInWaitNotice {
+  type: "mcp-sign-in-wait";
+  agentId: string;
+  threadId: string;
+  server: string;
+}
+
+export type SignInWaitNotice = ProviderSignInWaitNotice | McpSignInWaitNotice;
+
+export function notificationForSignInWait(
+  notice: SignInWaitNotice,
+  agents: ClientAgentSummary[],
+  translate: AppTranslate,
+  level: ServerNotificationLevel,
+): AgentNotificationContent | null {
+  if (level === "nothing") return null;
+  const agent = agents.find((candidate) => candidate.id === notice.agentId);
+  if (!agent?.notifications) return null;
+  const mcp = notice.type === "mcp-sign-in-wait";
+  return {
+    title: agent.name,
+    body: translate("notification.waitsForSignIn", {
+      provider: mcp ? notice.server : agentProviderName(notice.provider),
+    }),
+    agentId: agent.id,
+    threadId: mcp ? notice.threadId : (agent.threadId ?? null),
   };
 }
 
@@ -123,7 +158,12 @@ export function settledRequestKeys(
 }
 
 export function teammateTurnCompleted(event: AgentEvent): boolean {
-  return event.type === "turn-completed" && event.status === "completed" && event.origin === "agent";
+  return (
+    event.type === "turn-completed" &&
+    event.status === "completed" &&
+    event.origin === "agent" &&
+    event.answersUser !== true
+  );
 }
 
 export function agentEventNeedsUser(event: AgentEvent): boolean {

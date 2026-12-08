@@ -54,6 +54,7 @@ import {
   withQuestionContext,
 } from "@/features/chat/model/chat-messages";
 import type { AgentChatTarget } from "@/features/chat/model/chat-target";
+import { promptAskedByThisPerson } from "@/features/chat/model/location-request";
 import {
   answerlessTurnSummaries,
   finishedTurnSummaries,
@@ -76,12 +77,16 @@ import {
   useBrowserRequests,
   useThreadWaits,
 } from "@/features/workspace/components/use-live-workspace";
-import { useMobileWorkspace } from "@/features/workspace/context/mobile-workspace-context";
+import {
+  useMobileWorkspaceActions,
+  useMobileWorkspaceReader,
+  useMobileWorkspaceSelector,
+} from "@/features/workspace/context/mobile-workspace-context";
 import type { MobileAgentActivity } from "@/features/workspace/model/agent-activity";
 import type { PendingApproval } from "@/features/workspace/model/pending-approvals";
 import { queryKeys } from "@/features/workspace/model/query-keys";
 import { showsOnline } from "@/features/workspace/model/server-status";
-import { addStartedTask } from "@/features/workspace/model/task-cache";
+import { addStartedTask, loadNewestTaskConversation } from "@/features/workspace/model/task-cache";
 import { hostAwaitsQuestion } from "@/features/workspace/model/thread-waits";
 import type { MenuAction } from "@/shared/components/menu-view";
 import { haptics } from "@/shared/lib/haptics";
@@ -93,13 +98,14 @@ import { useReducedTransparency } from "@/shared/lib/use-reduced-transparency";
 
 const NO_MESSAGES: never[] = [];
 const PINS_ACTION = "pinned-messages";
+const BROWSER_ACTION = "open-browser";
 const NO_ALIASES: ReadonlyMap<string, string> = new Map();
 const NO_OLDER = () => {};
 const AWAIT_TURN_MS = 10_000;
 const taskMessageId = retryOperationIds(() => Crypto.randomUUID());
 
-function onThreadDeleted(task: AgentTask) {
-  router.dismissTo({ pathname: "/chat/[agentId]", params: { agentId: task.agentId } });
+function onThreadDeleted(task: AgentTask, serverId: string) {
+  router.dismissTo({ pathname: "/chat/[agentId]", params: { agentId: task.agentId, serverId } });
 }
 
 export function AgentTaskScreen() {
@@ -111,8 +117,9 @@ export function AgentTaskScreen() {
     messageId?: string;
     focusAt?: string;
   }>();
-  const { agents } = useMobileWorkspace();
-  const agent = agents.find((item) => item.id === agentId && item.serverId === serverId);
+  const agent = useMobileWorkspaceSelector((workspace) =>
+    workspace.agents.find((item) => item.id === agentId && item.serverId === serverId),
+  );
   if (agent)
     return (
       <AgentTaskChat
@@ -147,7 +154,7 @@ function TaskNote({ note, retry }: { note: string; retry?: () => void }) {
           else leaveTask();
         }}
       >
-        {retry ? null : <ArrowLeft color={String(foreground)} size={20} strokeWidth={2} style={MIRROR_IN_RTL} />}
+        {retry ? null : <ArrowLeft color={String(foreground)} size={20} style={MIRROR_IN_RTL} />}
         <Typography.Paragraph weight="semibold">{retry ? t("common.retry") : t("common.back")}</Typography.Paragraph>
       </Pressable>
     </View>
@@ -178,12 +185,14 @@ function AgentTaskChat({
     () => new Set(pins.pins.filter((pin) => pin.taskId === taskId).map((pin) => pin.messageId)),
     [pins.pins, taskId],
   );
+  const server = useMobileWorkspaceSelector((workspace) => workspace.servers.find((item) => item.id === serverId));
+  const agents = useMobileWorkspaceSelector((workspace) => workspace.agents);
+  const tasksAllowed = useMobileWorkspaceSelector((workspace) => workspace.canUseTasks(serverId));
+  const filesAllowed = useMobileWorkspaceSelector((workspace) => workspace.canAttachThreadFiles(serverId));
+  const browserViewAvailable = useMobileWorkspaceSelector((workspace) => workspace.browserViewSupport(serverId).view);
+  const wholeApprovals = useMobileWorkspaceSelector((workspace) => workspace.readsWholeApprovals(serverId));
+  const readWorkspace = useMobileWorkspaceReader();
   const {
-    servers,
-    agents,
-    canUseTasks,
-    canAttachThreadFiles,
-    attachmentSupport,
     uploadAttachment,
     discardAttachment,
     startAgentTask,
@@ -192,15 +201,12 @@ function AgentTaskChat({
     sendAgentTaskMessage,
     respondToTaskPrompt,
     respondToApproval,
-    readsWholeApprovals,
     readWholeApproval,
     respondToBrowserTakeover,
     respondToBrowserSecret,
-    browserViewSupport,
-  } = useMobileWorkspace();
-  const server = servers.find((item) => item.id === serverId);
+  } = useMobileWorkspaceActions();
   const online = showsOnline(server);
-  const enabled = server?.state === "online" && canUseTasks(serverId);
+  const enabled = server?.state === "online" && tasksAllowed;
   const serverAgents = useMemo(() => agents.filter((item) => item.serverId === serverId), [agents, serverId]);
   const list = useQuery({
     queryKey: queryKeys.agentTasks(queryScope, serverId, agentId),
@@ -208,11 +214,15 @@ function AgentTaskChat({
     retry: false,
     queryFn: () => loadAgentTasks(agentId, serverId),
   });
+  const conversationKey = queryKeys.agentTaskConversation(queryScope, serverId, taskId);
   const conversation = useQuery({
-    queryKey: queryKeys.agentTaskConversation(queryScope, serverId, taskId),
+    queryKey: conversationKey,
     enabled: enabled && !isDraft,
     retry: false,
-    queryFn: () => loadAgentTaskConversation({ agentId, taskId }, serverId),
+    queryFn: () =>
+      loadNewestTaskConversation(queryClient, conversationKey, () =>
+        loadAgentTaskConversation({ agentId, taskId }, serverId),
+      ),
   });
   const task = list.data?.tasks.find((item) => item.id === taskId);
   const memberId = server?.membershipId ?? null;
@@ -255,11 +265,14 @@ function AgentTaskChat({
       link && sourceTitle !== null
         ? () => {
             if (link.sourceTaskId === null)
-              router.dismissTo({ pathname: "/chat/[agentId]", params: { agentId, messageId: link.sourceMessageId } });
+              router.dismissTo({
+                pathname: "/chat/[agentId]",
+                params: { agentId, serverId, messageId: link.sourceMessageId },
+              });
             else router.setParams<"/task/[taskId]">({ taskId: link.sourceTaskId, messageId: link.sourceMessageId });
           }
         : undefined,
-    [link, sourceTitle, agentId],
+    [link, sourceTitle, agentId, serverId],
   );
   const [focus, setFocus] = useState(focusMessageId);
   const openingUnread = useThreadOpeningUnread(serverId, agentId, isDraft ? null : taskId);
@@ -324,6 +337,8 @@ function AgentTaskChat({
     activePrompt?.kind === "question" ? activePrompt : undefined,
     online,
     respond,
+    (text) => setDraft((current) => (current.trim() ? `${current.trimEnd()}\n${text}` : text)),
+    promptAskedByThisPerson(messages, activePrompt?.id),
   );
   const answersQuestion = Boolean(questionForm.question && !questionForm.question.isSecret && questionForm.replyInChat);
   const threadId = conversation.data?.threadId ?? null;
@@ -362,7 +377,6 @@ function AgentTaskChat({
   const isFocused = useIsFocused();
   const foregroundVisit = useAppForeground();
   const browserAllowed = useBrowserFeature();
-  const browserViewAvailable = browserViewSupport(serverId).view;
   const insets = useSafeAreaInsets();
   const keyboardOffset = Math.max(insets.bottom, 10) - 10;
   const reducedTransparency = useReducedTransparency();
@@ -389,8 +403,7 @@ function AgentTaskChat({
   const [draft, setDraft] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const filesAllowed = canAttachThreadFiles(serverId);
-  const attachments = useChatAttachments([], undefined, () => attachmentSupport(serverId));
+  const attachments = useChatAttachments([], undefined, () => readWorkspace().attachmentSupport(serverId));
   const menuProgress = useSharedValue(0);
   const [awaitingTurn, setAwaitingTurn] = useState(false);
   const ready = isDraft || Boolean(conversation.data);
@@ -430,7 +443,7 @@ function AgentTaskChat({
   const dictation = useComposerDictation({
     enabled: isFocused && canSend,
     focused: isFocused,
-    draft,
+    readDraft: () => draft,
     onDraft: setDraft,
   });
   const dictating = dictation.active;
@@ -483,7 +496,7 @@ function AgentTaskChat({
     Keyboard.dismiss();
     void haptics.impact();
     if (answersQuestion && files.length === 0) {
-      if (!questionForm.disabled) questionForm.answer([mentionDraft(text).text]);
+      if (!questionForm.disabled) questionForm.answerText(mentionDraft(text).text);
       return;
     }
     const withFiles = <R,>(deliver: (attachmentDraftIds: string[]) => Promise<R>) =>
@@ -610,13 +623,24 @@ function AgentTaskChat({
   }, [isDraft, task, listLimit, t, errorMessage, target.name]);
 
   const { menu: threadMenuActions, run: runThreadAction } = threadActions;
+  const browserShown = browserAllowed && online && browserViewAvailable;
   const actionsMenu = useMemo(() => {
     if (!task) return null;
+    const browserAction: MenuAction = { id: BROWSER_ACTION, title: t("mobile.browser.open"), image: "globe" };
     const pinsAction: MenuAction = { id: PINS_ACTION, title: t("mobile.chat.pins.title"), image: "pin" };
     return {
       label: t("mobile.server.threads.actions"),
-      actions: pinsEnabled && !isDraft ? [...threadMenuActions(task), pinsAction] : threadMenuActions(task),
+      actions: [
+        ...threadMenuActions(task),
+        ...(browserShown ? [browserAction] : []),
+        ...(pinsEnabled && !isDraft ? [pinsAction] : []),
+      ],
       onPressAction: (id: string) => {
+        if (id === BROWSER_ACTION) {
+          void haptics.impact("soft");
+          router.push({ pathname: "/browser/[agentId]", params: { agentId, serverId } });
+          return;
+        }
         if (id !== PINS_ACTION) {
           runThreadAction(task, id);
           return;
@@ -625,7 +649,7 @@ function AgentTaskChat({
         router.push({ pathname: "/pinned-messages", params: { agentId, serverId, taskId } });
       },
     };
-  }, [task, t, pinsEnabled, isDraft, threadMenuActions, runThreadAction, agentId, serverId, taskId]);
+  }, [task, t, browserShown, pinsEnabled, isDraft, threadMenuActions, runThreadAction, agentId, serverId, taskId]);
 
   if (!task && !isDraft) {
     if (list.isError)
@@ -687,7 +711,7 @@ function AgentTaskChat({
           browserRequests={taskBrowserRequests}
           serverName={server?.name ?? ""}
           onRespondApproval={respondToListApproval}
-          readsWholeApprovals={readsWholeApprovals(serverId)}
+          readsWholeApprovals={wholeApprovals}
           onLoadWholeApproval={loadWholeListApproval}
           foreground={foreground}
           messages={messages}
@@ -696,6 +720,7 @@ function AgentTaskChat({
           messageAliases={NO_ALIASES}
           referenceMessages={NO_MESSAGES}
           hasOlder={false}
+          olderCursor={null}
           olderLoading={false}
           olderError={false}
           onLoadOlder={NO_OLDER}

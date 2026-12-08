@@ -7,11 +7,14 @@ import {
   type ServerSummary,
 } from "@openbot/contracts/ipc";
 import { BROWSER_PROFILES_CAPABILITY } from "@openbot/contracts/team-protocol/browser-profiles-v1";
+import { NEAR_WALLET_CAPABILITY } from "@openbot/contracts/team-protocol/near-wallet-v1";
+import { OWNER_TRANSFER_CAPABILITY } from "@openbot/contracts/team-protocol/owner-transfer-v1";
 import { PROVIDER_DETECTION_CAPABILITY } from "@openbot/contracts/team-protocol/provider-detection-v1";
 import { VAULT_IMPORT_CAPABILITY } from "@openbot/contracts/team-protocol/vault-import-v1";
 import { VAULT_CAPABILITY } from "@openbot/contracts/team-protocol/vault-v1";
 import { VAULT_V2_CAPABILITY } from "@openbot/contracts/team-protocol/vault-v2";
 import { VAULT_V3_CAPABILITY } from "@openbot/contracts/team-protocol/vault-v3";
+import { REMOTE_ACCOUNT_CHECK_INTERVAL_MS } from "@openbot/team-client/remote-directory";
 import { classifyFailure } from "@openbot/telemetry";
 import { isAgentAccount } from "@openbot/ui/components/provider-accounts";
 import type { AcpRegistrySettingsApi } from "@openbot/ui/features/custom-providers/AcpRegistrySettings";
@@ -22,11 +25,12 @@ import { RestartServerDialog } from "@openbot/ui/features/servers/RestartServerD
 import type { HostedSiteDeleteResult } from "@openbot/ui/features/settings/stores/hosted-sites-store";
 import { sidebarAgentOrder } from "@openbot/ui/features/sidebar/sidebar-agent-order";
 import { currentText } from "@openbot/ui/text";
-import { createEffect, createMemo, Loading, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, Loading, onCleanup, Show, untrack } from "solid-js";
 import { actionToast } from "./action-toast";
 import { desktopAnalytics } from "./analytics";
 import { appPort } from "./app-port";
 import { useAuth } from "./features/account/account-context";
+import { ExtensionSignInPrompt } from "./features/account/ExtensionSignInPrompt";
 import { useAgents } from "./features/agents/agents-context";
 import { desktopBrowserProfileCalls } from "./features/browser/browser-profiles-port";
 import { createBrowserProfilesStore } from "./features/browser/stores/browser-profiles-store";
@@ -40,6 +44,7 @@ import { useCustomProviders } from "./features/custom-providers/custom-providers
 import { desktopProviderDetectionCalls } from "./features/custom-providers/custom-providers-port";
 import { useProviderDetection } from "./features/custom-providers/provider-detection-context";
 import { createProviderDetectionStore } from "./features/custom-providers/stores/provider-detection-store";
+import { desktopEmailHost } from "./features/email/email-port";
 import type { ServerStorageOptions } from "./features/files/ServerStoragePanel";
 import { useSetup } from "./features/onboarding/onboarding-context";
 import { useRemoteDesktop } from "./features/remote-desktop/remote-desktop-context";
@@ -52,6 +57,8 @@ import {
 } from "./features/servers/hosted-server-upsell-controller";
 import { InstallServerOverlay } from "./features/servers/InstallServerOverlay";
 import { mcpToolRuntimeNote } from "./features/servers/mcp-servers";
+import { OwnerTransferPrompt } from "./features/servers/OwnerTransferPrompt";
+import { ServerPlanReminder } from "./features/servers/ServerPlanReminder";
 import type { ServerCopyOptions } from "./features/servers/ServerTransferPanel";
 import { useServerActions } from "./features/servers/server-actions";
 import {
@@ -72,7 +79,9 @@ import { codexLiveAccess as codexLiveAccessOf } from "./features/speech/codex-li
 import { useUpdates } from "./features/updates/updates-context";
 import { useWhatsNew } from "./features/updates/whats-new-context";
 import { usePlanLimitRows } from "./features/usage/plan-limit-rows";
+import { serverNearWalletApi } from "./features/vault/near-wallet-port";
 import { createLinkAccountStore } from "./features/vault/stores/link-account-store";
+import { createNearWalletStore } from "./features/vault/stores/near-wallet-store";
 import { createVaultStore } from "./features/vault/stores/vault-store";
 import { desktopVaultCalls, hostVaultCalls } from "./features/vault/vault-port";
 import { useWindowPage } from "./features/window/window-page-context";
@@ -90,6 +99,15 @@ import {
   ServerSettingsOverlay,
   SharedAgentInstallOverlay,
 } from "./WorkspaceOverlayViews";
+
+const EXTENSION_SIGN_IN_FOCUS_RELOAD_MS = 60_000;
+const EXTENSION_SIGN_IN_SNOOZE_CALLS = {
+  snoozedUntil: () =>
+    appPort()
+      .auth.listExtensionSignInRequests()
+      .then((listed) => listed.snoozedUntil),
+  unsnooze: () => appPort().auth.unsnoozeExtensionSignIn(),
+};
 
 interface AccountProps {
   account: () => CentralAuthUser;
@@ -110,6 +128,7 @@ export function WorkspaceOverlays(props: AccountProps) {
       <CreateLocalServer />
       <InstallServer />
       <HostedUpsell account={props.account} />
+      <PlanReminder />
       <LeaveServer />
       <RestartServer />
       <ServerSettings />
@@ -117,7 +136,75 @@ export function WorkspaceOverlays(props: AccountProps) {
       <GlobalMessageSearch />
       <RemoteDesktop />
       <ChannelCreateOverlay />
+      <OwnerTransfers />
+      <ExtensionSignIns account={props.account} />
     </>
+  );
+}
+
+function ExtensionSignIns(props: AccountProps) {
+  const platform = usePlatform();
+  const [reloadRequest, setReloadRequest] = createSignal(0);
+  let reloadedAt = Date.now();
+  const reload = () => {
+    reloadedAt = Date.now();
+    setReloadRequest((request) => request + 1);
+  };
+  const unsubscribe = appPort().auth.onExtensionSignInRequestsChanged(reload);
+  const focus = () => {
+    if (Date.now() - reloadedAt >= EXTENSION_SIGN_IN_FOCUS_RELOAD_MS) reload();
+  };
+  window.addEventListener("focus", focus);
+  onCleanup(() => {
+    unsubscribe();
+    window.removeEventListener("focus", focus);
+  });
+  return (
+    <Show when={!platform.secondaryWindow}>
+      <ExtensionSignInPrompt
+        calls={{
+          list: () => appPort().auth.listExtensionSignInRequests(),
+          answer: (id, number) => appPort().auth.answerExtensionSignInRequest({ id, number }),
+          deny: (id, snooze) => appPort().auth.denyExtensionSignInRequest({ id, snooze }),
+          unsnooze: () => appPort().auth.unsnoozeExtensionSignIn(),
+        }}
+        email={props.account().email}
+        reloadKey={reloadRequest()}
+      />
+    </Show>
+  );
+}
+
+function OwnerTransfers() {
+  const platform = usePlatform();
+  const { refreshServers } = useServers();
+  const [reloadRequest, setReloadRequest] = createSignal(0);
+  let reloadedAt = Date.now();
+  const reload = () => {
+    reloadedAt = Date.now();
+    setReloadRequest((request) => request + 1);
+  };
+  const unsubscribe = appPort().auth.onOwnerTransfersChanged(reload);
+  const focus = () => {
+    if (Date.now() - reloadedAt >= REMOTE_ACCOUNT_CHECK_INTERVAL_MS) reload();
+  };
+  window.addEventListener("focus", focus);
+  onCleanup(() => {
+    unsubscribe();
+    window.removeEventListener("focus", focus);
+  });
+  return (
+    <Show when={!platform.secondaryWindow}>
+      <OwnerTransferPrompt
+        calls={{
+          list: () => appPort().auth.listOwnerTransfers(),
+          accept: (transferId) => appPort().auth.acceptOwnerTransfer(transferId),
+          decline: (transferId) => appPort().auth.declineOwnerTransfer(transferId),
+        }}
+        reloadKey={reloadRequest()}
+        onAccepted={() => void refreshServers()}
+      />
+    </Show>
   );
 }
 
@@ -180,6 +267,20 @@ export function SkillsMarketplace() {
       onMcpSignInRequestHandled={() => setPendingMcpSignIn(null)}
       onMcpSignIns={(serverId, states) => setMcpSignIns({ serverId, states })}
     />
+  );
+}
+
+function PlanReminder() {
+  const platform = usePlatform();
+  const { allServers, callbacks } = useServerActions();
+  return (
+    <Show when={!platform.secondaryWindow}>
+      <ServerPlanReminder
+        servers={allServers()}
+        planDeletesAt={callbacks.planDeletesAt}
+        onRenew={callbacks.onRenewPlan}
+      />
+    </Show>
   );
 }
 
@@ -555,7 +656,9 @@ function ServerSettings() {
   });
   const vaultApiKeys = createMemo(() => serverCanAdminister(serverSettingsTarget(), VAULT_V2_CAPABILITY));
   const vaultTwoStep = createMemo(() => serverCanAdminister(serverSettingsTarget(), VAULT_V3_CAPABILITY));
+  const nearAgents = () => (activeServer()?.kind === "local" ? agentList() : undefined);
   const vaultImport = createMemo(() => serverCanAdminister(serverSettingsTarget(), VAULT_IMPORT_CAPABILITY));
+  const vaultNear = createMemo(() => serverCanAdminister(serverSettingsTarget(), NEAR_WALLET_CAPABILITY));
   const vault = createMemo(() => {
     const serverId = vaultServerId();
     if (serverId === undefined) return undefined;
@@ -565,6 +668,12 @@ function ServerSettings() {
       apiKeys: vaultApiKeys(),
       twoStep: vaultTwoStep(),
       link: local ? createLinkAccountStore() : undefined,
+      near: local
+        ? createNearWalletStore()
+        : vaultNear()
+          ? createNearWalletStore(() => serverNearWalletApi(serverId))
+          : undefined,
+      nearAgents,
       listAgents: () => appPort().agent.listAgents(serverId),
     };
   });
@@ -610,6 +719,7 @@ function ServerSettings() {
     const local = server.kind === "local";
     if (!server.active || (!local && server.id !== providerAdminServerId())) return undefined;
     const endpoints = local ? localEndpoints : hostCustomProviders;
+    const refreshEndpoints = () => void endpoints.refreshCustomProviders().catch(() => undefined);
     const detectionOf = () => (local ? detection : hostDetection());
     return {
       get defaultProvider() {
@@ -731,12 +841,13 @@ function ServerSettings() {
       get onShown() {
         const store = detectionOf();
         const readsUse = !local && server.id === providerUseServerId();
-        if (!store && !readsUse) return undefined;
         return () => {
+          refreshEndpoints();
           if (store) void store.scan();
           if (readsUse) refreshHostProviderUse();
         };
       },
+      refreshCustomProviders: refreshEndpoints,
     };
   };
 
@@ -820,6 +931,15 @@ function ServerSettings() {
           onCreateInvite={createServerInvite}
           license={appPort().license}
           companySignIn={appPort().auth}
+          ownerTransfer={
+            server().kind === "remote" &&
+            server().hosted !== true &&
+            hostedServersLoaded() &&
+            !hostedServerIds().has(server().id) &&
+            serverSupportsCapability(server(), OWNER_TRANSFER_CAPABILITY)
+              ? appPort().servers
+              : undefined
+          }
           onContactUs={() => void appPort().openExternal("hosted-server-contact")}
           onUpdateMember={updateServerMember}
           onRemoveMember={removeServerMember}
@@ -847,7 +967,11 @@ function ServerSettings() {
           }
           hostUpdate={{}}
           hostTimezone={{}}
+          hostVoiceModel={{}}
+          hostSignalHome={{}}
           hostTurnLimits={{}}
+          hostAgentLimit={{}}
+          mediaApprovalCredits={{}}
           hostPersonality={{}}
           hostMemoryLimit={{}}
           memoryReview={{}}
@@ -855,7 +979,7 @@ function ServerSettings() {
           browsingMemory={{}}
           hostPromptCacheTtl={{}}
           claudeUserSetup={{}}
-          claudeCompactWindow={{}}
+          compactionSizes={{}}
           providerEnvironment={{}}
           hostModelVisibility={{}}
           hostDefaultProvider={{}}
@@ -904,6 +1028,7 @@ function ServerSettings() {
           }
           vault={vault()}
           crm={desktopCrmHost(server().id)}
+          email={desktopEmailHost(server().id)}
         />
       )}
     </Show>
@@ -929,8 +1054,10 @@ function AppSettings(props: AccountProps) {
   const whatsNew = useWhatsNew();
   const { servers, activeServer, setAddServerOpen, setServerMuted, setServerNotificationLevel } = useServers();
   const { agentStatus, agentList, userHiddenAgentIds } = useAgents();
-  const { sidebarLayout, pinnedSidebarItems } = useSidebar();
+  const { sidebarLayout, pinnedSidebarItems, folderPinnedSidebarItems } = useSidebar();
   const { openServerSettings } = useServerSettings();
+  const [extensionSignInChanges, setExtensionSignInChanges] = createSignal(0);
+  onCleanup(appPort().auth.onExtensionSignInRequestsChanged(() => setExtensionSignInChanges((count) => count + 1)));
   const agentDockSettings = createMemo(() => {
     const server = activeServer();
     return {
@@ -938,6 +1065,7 @@ function AppSettings(props: AccountProps) {
       agents: sidebarAgentOrder(agentList(), {
         layout: sidebarLayout(),
         pinnedItems: pinnedSidebarItems(),
+        folderPinnedItems: folderPinnedSidebarItems(),
         hiddenAgentIds: userHiddenAgentIds(),
       }),
       hiddenAgentIds: userHiddenAgentIds(),
@@ -945,12 +1073,26 @@ function AppSettings(props: AccountProps) {
   });
   const codexLiveAccess = () =>
     activeServer()?.kind === "local" ? codexLiveAccessOf(agentStatus().providers) : undefined;
+  const { providerAccounts } = useProviders();
+  const liveVoiceAccount = () => {
+    const choose = providerAccounts()?.setLiveVoiceAccount;
+    const codex = agentStatus().providers?.find((row) => row.id === "codex");
+    if (!choose || !codex?.accounts) return undefined;
+    return {
+      accounts: codex.accounts,
+      accountId: codex.liveVoiceAccount ?? null,
+      defaultUsesKey: codex.apiKeyInUse === true,
+      choose,
+    };
+  };
   const {
     appSettingsOpen,
     notificationFocusRequest,
     setAppSettingsOpen,
     appSettingsTab,
     hostedServerDeleteRequest,
+    mobileInstallRequest,
+    clearMobileInstallRequest,
     generalSettings,
     builtInDisplayGeometry,
     updateGeneralSettings,
@@ -970,7 +1112,7 @@ function AppSettings(props: AccountProps) {
         preferencesLoadFailed={preferencesLoadFailed()}
         onRetryPreferencesLoad={reloadPreferences}
         appInfo={platform.appInfo()}
-        chatWindow={platform.chatWindow !== null}
+        chatWindow={platform.secondaryWindow}
         builtInDisplayGeometry={builtInDisplayGeometry()}
         servers={servers()}
         agentDock={agentDockSettings()}
@@ -987,6 +1129,7 @@ function AppSettings(props: AccountProps) {
         onCancelScheduledRestart={updates.cancelScheduledRestart}
         onRestartWhenIdle={updates.restartWhenIdle}
         onCancelIdleRestart={updates.cancelIdleRestart}
+        onRestartNow={updates.restartNow}
         account={props.account()}
         onUpdateAccountName={auth.updateAccountName}
         onUpdateAccountAvatar={auth.updateAccountAvatar}
@@ -996,16 +1139,22 @@ function AppSettings(props: AccountProps) {
         onGetMobileConnectLink={auth.getMobileConnectLink}
         onCreateMobileConnectLink={auth.createMobileConnectLink}
         onRevokeMobileConnectLink={auth.revokeMobileConnectLink}
-        onListMobileConnectedDevices={auth.listMobileConnectedDevices}
+        onListMobileConnectedDevices={() => auth.listMobileConnectedDevices(activeServer()?.id ?? LOCAL_SERVER_ID)}
         onRevokeMobileConnectedDevice={auth.revokeMobileConnectedDevice}
         onGetRemoteNetworkRoute={() => settingsPort().getRemoteNetworkRoute()}
         onSetRemoteNetworkRoute={(route) => settingsPort().setRemoteNetworkRoute({ route })}
         onListAccountSessions={auth.listAccountSessions}
         onRevokeAccountSession={auth.revokeAccountSession}
         onSignOut={platform.landingPreview ? undefined : auth.logoutCentralAccount}
+        extensionSignIn={EXTENSION_SIGN_IN_SNOOZE_CALLS}
+        extensionSignInReloadKey={extensionSignInChanges()}
         billingApi={appPort().billing}
         referralApi={appPort().referral}
         licenseApi={appPort().license}
+        creditsApi={appPort().credits}
+        onCreditsChange={windowPage.adoptCredits}
+        creditsChanges={windowPage.creditsChanges()}
+        onBuyCredits={(serverId) => windowPage.openCredits(serverId)}
         onContactUs={() => void appPort().openExternal("hosted-server-contact")}
         hostedServersApi={appPort().hostedServers}
         onAddHostedServer={() => {
@@ -1013,6 +1162,7 @@ function AppSettings(props: AccountProps) {
           setAddServerOpen(true, "settings_billing");
         }}
         codexLiveAccess={codexLiveAccess()}
+        liveVoiceAccount={liveVoiceAccount()}
         onConnectCodex={() => {
           setAppSettingsOpen(false);
           openServerSettings(LOCAL_SERVER_ID, null, "providers");
@@ -1025,6 +1175,8 @@ function AppSettings(props: AccountProps) {
         restoreFocusTarget={appSettingsRestoreTarget()}
         openTab={appSettingsTab()}
         hostedServerDeleteRequest={hostedServerDeleteRequest()}
+        mobileInstallRequest={mobileInstallRequest()}
+        onMobileInstallRequestHandled={clearMobileInstallRequest}
       />
     </Loading>
   );
@@ -1032,11 +1184,12 @@ function AppSettings(props: AccountProps) {
 
 function GlobalMessageSearch() {
   const { agentList, userHiddenAgentIds } = useAgents();
-  const { sidebarLayout, pinnedSidebarItems } = useSidebar();
+  const { sidebarLayout, pinnedSidebarItems, folderPinnedSidebarItems } = useSidebar();
   const agents = createMemo(() =>
     sidebarAgentOrder(agentList(), {
       layout: sidebarLayout(),
       pinnedItems: pinnedSidebarItems(),
+      folderPinnedItems: folderPinnedSidebarItems(),
       hiddenAgentIds: userHiddenAgentIds(),
     }),
   );

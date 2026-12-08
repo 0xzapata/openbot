@@ -6,10 +6,14 @@ umask 077
 SERVICE_USER=user
 USER_HOME=/home/$SERVICE_USER
 KEYRING_HOME=/srv/openbot-hosted
+KEYRING_BACKUP=/srv/openbot-keyring
 MANIFEST=$KEYRING_HOME/move-manifest
 IMPORT_STATE=/var/lib/openbot-move-import
 OFFER=/etc/openbot-pool
 OFFER_INSTALL=/usr/local/lib/openbot-pool
+UPDATER=/opt/OpenBot/hosted/openbot-hosted-update
+UPDATER_LOCK=/run/openbot-update.lock
+MACHINE_FAULT_STATUS=3
 DATABASE=$USER_HOME/.config/OpenBot/openbot.db
 CHECKED=(
   "$DATABASE"
@@ -39,7 +43,12 @@ for cache in "${BROWSER_CACHES[@]}"; do
   EXCLUDED+=("--exclude=./home/$SERVICE_USER/.config/OpenBot/$cache"
     "--exclude=./home/$SERVICE_USER/.config/OpenBot/Partitions/*/$cache")
 done
-unset browser cache
+MANAGED_PROVIDERS="codex claude grok opencode antigravity cursor cline kimi devin copilot mistral pi muse"
+EXCLUDED+=("--exclude=./home/$SERVICE_USER/.config/OpenBot/provider-runtimes/.downloads")
+for provider in $MANAGED_PROVIDERS; do
+  EXCLUDED+=("--exclude=./home/$SERVICE_USER/.config/OpenBot/provider-runtimes/$provider")
+done
+unset browser cache provider
 BASE_IMAGES=" c4ed68db-513f-4b6d-a61a-64b99b0c2a2c 5f37c910-7706-423d-b524-5c66b09885d2
   035a4024-1725-41b0-b527-92345aa06e52 08f1b42f-5ca2-42b9-8810-4f614bf15435 2834754b-4ed4-4046-b59b-b873c7d7a341
   2f3898e2-33f8-4a3d-899c-c5a895ce9553 3260cfc8-62ef-47a7-8df7-359044f467f1 42c68752-21f8-440d-b16c-0d965e3e3657
@@ -68,10 +77,6 @@ BASE_APT=" gir1.2-javascriptcoregtk-4.1 gir1.2-webkit2-4.1 libatk1.0-dev libbz2-
   libsqlite3-dev libssl-dev libusb-1.0-0 libwebkit2gtk-4.1-0 libxml2-dev libyaml-dev openjdk-11-jdk
   pkg-config tk-dev zlib1g-dev "
 IMAGE_CLIS=(
-  "/usr/local/lib/node_modules/@anthropic-ai/claude-code .claude/.credentials.json"
-  "/usr/local/lib/node_modules/@openai/codex .codex/auth.json"
-  "/usr/local/lib/node_modules/@earendil-works/pi-coding-agent .pi/agent/auth.json"
-  "/opt/cursor-agent .config/cursor/auth.json .cursor/auth.json"
   "/usr/local/lib/hermes-agent .hermes/auth.json .hermes/.env"
 )
 IMAGE_FILES=" ff8ca7fbf619841dedc57f117602b8fc860e69f041ec120a4e8deffa45590919 "
@@ -82,6 +87,11 @@ MOVED_CRONTAB=$KEYRING_HOME/move-crontab
 fail() {
   echo "$*" >&2
   exit 1
+}
+
+fail_on_machine() {
+  echo "$*" >&2
+  exit "$MACHINE_FAULT_STATUS"
 }
 
 checksums() {
@@ -168,7 +178,7 @@ movable_tree() {
 added_trees() {
   local path name entry
   for path in /opt/* /usr/local/* /usr/local/lib/*; do
-    [ -d "$path" ] && [ ! -L "$path" ] || continue
+    [ -d "$path" ] && [ ! -L "$path" ] && [ "$path" != "$OFFER_INSTALL" ] || continue
     name=${path##*/}
     case ${path%/*} in
       /opt) listed "$name" "$BASE_OPT" && continue ;;
@@ -313,7 +323,7 @@ customer_folders() {
   uid=$(id -u "$SERVICE_USER")
   find / \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /var/tmp \
     -o -path /home -o -path "$KEYRING_HOME" -o -path /opt -o -path /usr -o -path /snap -o -path /var/spool/cron \
-    -o -path /var/lib/docker -o -path /var/cache -o -path /var/crash -o -path /var/log \
+    -o -path /var/lib/docker -o -path /var/lib/containerd -o -path /var/cache -o -path /var/crash -o -path /var/log \
     -o -path '/var/lib/ascii*' -o -path /var/lib/ariana \) -prune \
     -o ! -type d -uid "$uid" -print |
     awk -F/ '{ n = $2 == "var" ? 4 : 3; if (n > NF - 1) n = NF - 1; f = ""
@@ -322,7 +332,7 @@ customer_folders() {
 
 movable_folder() {
   [[ $1 =~ ^/(srv/|mnt/|media/)?[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$ ]] || return 1
-  [ "$1" != "$KEYRING_HOME" ] || return 1
+  [ "$1" != "$KEYRING_HOME" ] && [ "$1" != "$KEYRING_BACKUP" ] || return 1
   case $1 in
     /bin | /boot | /cdrom | /dev | /etc | /gnu | /home | /initrd* | /lib* | /lost+found | /media | /mnt | /nix | \
       /opt | /proc | /root | /run | /sbin | /snap | /srv | /swap* | /sys | /tmp | /usr | /var) return 1 ;;
@@ -377,7 +387,7 @@ withdraw() {
 offer() {
   [ "$#" -eq 1 ] || fail "usage: $0 offer <machine ID> (the token on standard input)"
   local host=$1 source token
-  [[ $host =~ ^leaseweb:[0-9]{1,20}$ ]] || fail "The machine ID is not valid."
+  [[ $host =~ ^(leaseweb|contabo):[0-9]{1,20}$ ]] || fail "The machine ID is not valid."
   source=$(cd "$(dirname "$0")" && pwd)
   [ -f "$source/openbot-pool-wait" ] && [ -f "$source/openbot-pool-wait.service" ] ||
     fail "Run this file from a copy of scripts/hosting."
@@ -387,7 +397,7 @@ offer() {
   is_hosted_install || fail "This machine is not prepared. Run \"$0 prepare\" first."
   openbot_is_off || fail "OpenBot is enabled or runs on this machine. It is not a prepared pool server."
   [ ! -e "$USER_HOME/.config/OpenBot" ] && [ ! -e "$USER_HOME/.config/openbot-hosted" ] &&
-    [ ! -e "$KEYRING_HOME/keyrings" ] && [ ! -e "$IMPORT_STATE" ] ||
+    [ ! -e "$KEYRING_HOME/keyrings" ] && [ ! -e "$KEYRING_BACKUP" ] && [ ! -e "$IMPORT_STATE" ] ||
     fail "This machine has the data of a server. It cannot take a new one."
   grep -q '^OPENBOT_AUTH_API_URL=https://' /opt/OpenBot/hosted/openbot.env ||
     fail "This machine names no account service."
@@ -414,8 +424,8 @@ prepare() {
   source=$(cd "$(dirname "$0")" && pwd)
   [ -f "$source/provision.sh" ] || fail "Run this file from a copy of scripts/hosting."
   [ ! -e /opt/OpenBot ] || fail "OpenBot is installed on this machine. Use a free pool server."
-  [ ! -e "$USER_HOME" ] && [ ! -e "$KEYRING_HOME" ] ||
-    fail "This machine has data in $USER_HOME or $KEYRING_HOME."
+  [ ! -e "$USER_HOME" ] && [ ! -e "$KEYRING_HOME" ] && [ ! -e "$KEYRING_BACKUP" ] ||
+    fail "This machine has data in $USER_HOME, $KEYRING_HOME or $KEYRING_BACKUP."
   ! id "$SERVICE_USER" >/dev/null 2>&1 || fail "This machine has a user $SERVICE_USER."
   stop_offer
   owner=$(getent passwd "$uid" | cut -d: -f1 || true)
@@ -446,8 +456,8 @@ upgrade() {
   [ -f "$source/provision.sh" ] || fail "Run this file from a copy of scripts/hosting."
   stop_offer
   is_hosted_install || fail "This machine is not prepared. Run \"$0 prepare\" first."
-  [ ! -e "$USER_HOME/.config/OpenBot" ] && [ ! -e "$KEYRING_HOME/keyrings" ] && [ ! -e "$IMPORT_STATE" ] ||
-    fail "This machine has the data of a server. Do not upgrade it here."
+  [ ! -e "$USER_HOME/.config/OpenBot" ] && [ ! -e "$KEYRING_HOME/keyrings" ] && [ ! -e "$KEYRING_BACKUP" ] &&
+    [ ! -e "$IMPORT_STATE" ] || fail "This machine has the data of a server. Do not upgrade it here."
   if openbot_runs; then fail "OpenBot runs. Stop it."; fi
   copy=$(mktemp -d /run/openbot-move.XXXXXX)
   # shellcheck disable=SC2064
@@ -475,6 +485,10 @@ install_packages() {
   install_packages_of "$(cat)"
 }
 
+keyring_files_present() {
+  [ -s "$USER_HOME/.config/openbot-hosted/keyring-password" ] && [ -s "$KEYRING_HOME/keyrings/login.keyring" ]
+}
+
 export_data() {
   [ "$#" -ge 1 ] || fail "usage: $0 export <archive | -> [<folder>...]"
   local archive=$1 copy=$1 version folder
@@ -493,7 +507,7 @@ export_data() {
   id "$SERVICE_USER" >/dev/null 2>&1 || fail "This machine has no user $SERVICE_USER. It is not a boat sandbox."
   is_hosted_install || fail "This machine is not a hosted server of the user $SERVICE_USER."
   [ -s "$USER_HOME/.config/OpenBot/openbot.db" ] || fail "The home of $SERVICE_USER has no OpenBot database."
-  [ -s "$USER_HOME/.config/openbot-hosted/keyring-password" ] && [ -s "$KEYRING_HOME/keyrings/login.keyring" ] ||
+  keyring_files_present || [ -s "$KEYRING_BACKUP/login.keyring" ] ||
     fail "The server keyring or its password file is missing. The server could not sign in after the move."
   local waited=0
   while [ -e /var/lib/ascii-lazy/active ] && [ ! -e /var/lib/ascii-lazy/hydration-done ]; do
@@ -510,6 +524,10 @@ export_data() {
   systemctl stop openbot-pre-stop-restart.timer 2>/dev/null || true
   systemctl stop openbot.service
   if openbot_runs; then fail "OpenBot still runs. Nothing was archived."; fi
+  [ ! -x /opt/OpenBot/hosted/openbot-hosted-keyring ] || /opt/OpenBot/hosted/openbot-hosted-keyring start ||
+    echo "The keyring check did not complete. The archive has the keyring as it is." >&2
+  keyring_files_present ||
+    fail "The server keyring or its password file is missing, and its copy did not restore it. OpenBot stays stopped. Nothing was archived."
 
   local tree trees="" members=() commands name notes
   while read -r tree; do
@@ -575,7 +593,7 @@ export_data() {
     # shellcheck disable=SC2086
     du -sh $trees | sed 's/^/  /'
   fi
-  if ! listed "$(cat "$USER_HOME/.base-image-version" 2>/dev/null)" "$BASE_IMAGES"; then
+  if [ ! -e "$OFFER/host" ] && ! listed "$(cat "$USER_HOME/.base-image-version" 2>/dev/null)" "$BASE_IMAGES"; then
     echo "This sandbox has a boat image that the lists of this script do not know. Make sure that the directories above are not from the image."
   fi
   echo "OpenBot stays stopped until this sandbox stops. Do not start it here after the VPS runs."
@@ -792,7 +810,7 @@ import_data() {
   openbot_is_off || fail "OpenBot is enabled or runs on this machine. It is not a prepared pool server."
   [ ! -e "$IMPORT_STATE" ] ||
     fail "An import did not get to its start on this machine. Run \"$0 discard $(hostname)\", then run the import again."
-  [ ! -e "$USER_HOME/.config/OpenBot" ] && [ ! -e "$KEYRING_HOME/keyrings" ] ||
+  [ ! -e "$USER_HOME/.config/OpenBot" ] && [ ! -e "$KEYRING_HOME/keyrings" ] && [ ! -e "$KEYRING_BACKUP" ] ||
     fail "This machine has the data of a server."
   shift
   for folder in "$@"; do
@@ -880,7 +898,7 @@ import_data() {
   done <<<"$clis"
   if [ -n "$missing" ]; then
     printf 'The sandbox had these commands from npm, and this machine does not have them:\n%s' "$missing"
-    echo "The customer did not sign in to these CLIs in the sandbox. OpenBot asks the customer to download a provider CLI before its first use."
+    echo "At start, OpenBot downloads the CLI of each provider that an agent uses. The customer downloads the CLI of another provider in OpenBot."
   fi
   groups=$(sed -n 's/^group=//p' <<<"$manifest" | grep -E '^[a-z_][a-z0-9_-]*$' || true)
   missing=""
@@ -918,6 +936,7 @@ discard() {
     fail "The database changed after the import. Nothing was removed. To erase this server, reinstall the machine."
   fi
   find "$USER_HOME" "$KEYRING_HOME" -xdev -mindepth 1 -delete
+  rm -rf --one-file-system -- "$KEYRING_BACKUP"
   sed -n 's/^tree=//p' "$IMPORT_STATE" | while read -r tree; do
     if [ -n "$tree" ] && movable_tree "$tree"; then rm -rf --one-file-system -- "$tree"; fi
   done
@@ -933,6 +952,35 @@ discard() {
   echo "Removed the restored data on $(hostname). The apt packages of the import stay. The machine is prepared again: run the import."
 }
 
+install_staged_release() {
+  local before
+  [ -x "$UPDATER" ] || fail "This machine has no OpenBot updater."
+  before=$(installed_version)
+  if ! "$UPDATER" apply; then
+    systemctl disable --quiet openbot.service || true
+    fail "The staged OpenBot release was not installed."
+  fi
+  systemctl disable --quiet openbot.service
+  openbot_is_off || fail "OpenBot is enabled or runs on this machine after its update."
+  if [ "$(installed_version)" != "$before" ]; then echo "Installed OpenBot $(installed_version) over $before."; fi
+}
+
+install_newest_release() {
+  [ -x "$UPDATER" ] || fail "This machine has no OpenBot updater. Nothing was restored."
+  "$UPDATER" stage || echo "The newest OpenBot release was not staged. The restore uses OpenBot $(installed_version)." >&2
+  install_staged_release
+}
+
+update() {
+  [ "$#" -eq 0 ] || fail "usage: $0 update"
+  is_hosted_install || fail "This machine is not prepared. Run \"$0 prepare\" first."
+  openbot_is_off || fail "OpenBot is enabled or runs on this machine. It is not a free pool machine."
+  [ ! -e "$USER_HOME/.config/OpenBot" ] && [ ! -e "$KEYRING_HOME/keyrings" ] && [ ! -e "$KEYRING_BACKUP" ] &&
+    [ ! -e "$IMPORT_STATE" ] || fail "This machine has the data of a server. Do not update it here."
+  flock -n "$UPDATER_LOCK" true || fail "The OpenBot updater runs. Try again later."
+  install_staged_release
+}
+
 restore() {
   [ "$#" -eq 1 ] || fail "usage: $0 restore <sha256 of the encrypted archive> (the age key and the archive URL on standard input)"
   local expected=$1 identity url dir key summer
@@ -941,9 +989,10 @@ restore() {
   IFS= read -r url || true
   [[ $identity =~ ^AGE-SECRET-KEY-1[0-9A-Z]{58}$ ]] || fail "Standard input has no age key."
   [[ $url =~ ^https://[A-Za-z0-9.-]+/[^[:space:]]+$ ]] || fail "Standard input has no archive URL."
-  command -v age >/dev/null || fail "This machine has no age. Run leaseweb-bootstrap.sh again."
-  is_hosted_install || fail "This machine is not prepared. Run \"$0 prepare\" first."
-  openbot_is_off || fail "OpenBot is enabled or runs on this machine. It is not a prepared pool server."
+  command -v age >/dev/null || fail_on_machine "This machine has no age. Run leaseweb-bootstrap.sh again."
+  is_hosted_install || fail_on_machine "This machine is not prepared. Run \"$0 prepare\" first."
+  openbot_is_off || fail_on_machine "OpenBot is enabled or runs on this machine. It is not a prepared pool server."
+  (install_newest_release) || exit "$MACHINE_FAULT_STATUS"
   dir=$(mktemp -d /var/tmp/openbot-restore.XXXXXX)
   key=$(mktemp /run/openbot-restore-key.XXXXXX)
   trap "rm -rf '$dir' '$key'" EXIT
@@ -966,6 +1015,7 @@ shift || true
 case $command in
   prepare) prepare "$@" ;;
   upgrade) upgrade "$@" ;;
+  update) update "$@" ;;
   offer) offer "$@" ;;
   withdraw) withdraw "$@" ;;
   packages) packages "$@" ;;
@@ -975,5 +1025,5 @@ case $command in
   restore) restore "$@" ;;
   start) start "$@" ;;
   discard) discard "$@" ;;
-  *) fail "usage: $0 prepare|upgrade|offer|withdraw|packages|install-packages|export|import|restore|start|discard (the top of this file has the arguments)" ;;
+  *) fail "usage: $0 prepare|upgrade|update|offer|withdraw|packages|install-packages|export|import|restore|start|discard (the top of this file has the arguments)" ;;
 esac

@@ -1,3 +1,4 @@
+import { coordinatorText } from "@openbot/contracts/coordinator-text";
 import { Badge, buttonVariants, ContextMenu } from "@openbot/ui";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { useText } from "../../text";
@@ -26,7 +27,7 @@ export function SidebarPinnedGroup() {
     startNativeItemDragging,
     stopSidebarDragging,
   } = useSidebarScope();
-  const { t, format } = useText();
+  const { t, format, sourceText } = useText();
   const chatName = (chat: SidebarChatItem) => (chat.kind === "agent" ? chat.agent.name : chat.channel.name);
   const chatIsActive = (chat: SidebarChatItem) =>
     chat.kind === "agent" ? props.activeAgentId === chat.id : props.activeChannelId === chat.id;
@@ -59,7 +60,7 @@ export function SidebarPinnedGroup() {
               const pinnedPreview = () => {
                 if (item.chat.kind === "agent") return item.chat.agent.preview;
                 const lastMessage = item.chat.channel.lastMessage;
-                if (lastMessage) return lastMessage.text;
+                if (lastMessage) return coordinatorText(lastMessage.author, lastMessage.text, sourceText);
                 return props.channelPreviewsPending === true ? undefined : t("sidebar.channel.noMessages");
               };
               const channelWait = () => (item.chat.kind === "channel" ? props.channelWaits?.[item.chat.id] : undefined);
@@ -71,7 +72,7 @@ export function SidebarPinnedGroup() {
               const stateLabel = () => {
                 const state = item.chat.kind === "agent" ? props.agentStates[item.chat.id] : channelWait();
                 return state?.kind === "routine" || state?.kind === "waiting" || state?.kind === "limited"
-                  ? sidebarAgentStateLabel(state, t, format)
+                  ? sidebarAgentStateLabel(state, t, format, sourceText)
                   : "";
               };
               const rowLabel = () => {
@@ -159,7 +160,11 @@ export function SidebarPinnedGroup() {
                                   </Show>
                                 </span>
                                 <Show when={props.agentStates[agent().id]}>
-                                  {(state) => <span class="sr-only">{sidebarAgentStateLabel(state(), t, format)}</span>}
+                                  {(state) => (
+                                    <span class="sr-only">
+                                      {sidebarAgentStateLabel(state(), t, format, sourceText)}
+                                    </span>
+                                  )}
                                 </Show>
                               </>
                             )}

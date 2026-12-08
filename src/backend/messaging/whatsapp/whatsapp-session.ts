@@ -3,6 +3,7 @@ import type { WhatsAppAuthStore } from "@openbot/whatsapp/auth-store";
 import {
   type AnyMessageContent,
   type BaileysEventMap,
+  type BinaryNode,
   Browsers,
   type ConnectionState,
   DEFAULT_CONNECTION_CONFIG,
@@ -23,7 +24,12 @@ import {
   type WAVersion,
 } from "@openbot/whatsapp/baileys";
 import { Effect } from "effect";
-import { MessagingAdapterError, WhatsAppRefusedError } from "../messaging-types";
+import {
+  MessagingAdapterError,
+  WhatsAppPostNeedsConfirmation,
+  WhatsAppPostUnconfirmed,
+  WhatsAppRefusedError,
+} from "../messaging-types";
 import type { WhatsAppUpsertWindow } from "./whatsapp-events";
 
 const logger = createOpenBotLogger("whatsapp");
@@ -33,6 +39,7 @@ export interface WhatsAppSocket {
   ws: {
     on(event: "frame", listener: () => void): unknown;
     on(event: typeof MESSAGE_ACK, listener: (node: WhatsAppAck) => void): unknown;
+    on(event: typeof NODE_HANDLING, listener: (node: BinaryNode, started: boolean) => void): unknown;
   };
   user?: { id: string } | undefined;
   sendMessage(
@@ -61,6 +68,8 @@ export interface WhatsAppAck {
 
 export const MESSAGE_ACK = "CB:ack,class:message";
 
+export const NODE_HANDLING = "openbot:node";
+
 export type WhatsAppSocketFactory = (config: UserFacingSocketConfig) => WhatsAppSocket;
 
 export type WhatsAppSessionState =
@@ -87,6 +96,9 @@ const FAILING_AFTER_ATTEMPTS = 12;
 const STABLE_MS = 60_000;
 const WATCHDOG_SILENCE_MS = 90_000;
 const WATCHDOG_INTERVAL_MS = 15_000;
+const STALL_MS = 5 * 60_000;
+const STALL_LIMIT = 3;
+const STALL_WINDOW_MS = 60 * 60_000;
 const SEND_DEADLINE_MS = 5 * 60_000;
 const ACK_WAIT_MS = 10_000;
 const LID_WAIT_MS = 5_000;
@@ -136,6 +148,7 @@ export interface WhatsAppSessionOptions {
   pairing?: boolean;
   fetchVersion?: () => Promise<WAVersion | null>;
   now?: () => number;
+  readOnly?: (jid: string) => boolean;
 }
 
 type UpsertListener = (event: { messages: WAMessage[]; type: string }) => void;
@@ -149,6 +162,7 @@ export class WhatsAppSession {
   #pairing: boolean;
   readonly #fetchVersion: () => Promise<WAVersion | null>;
   readonly #now: () => number;
+  readonly #readOnly: (jid: string) => boolean;
   readonly #stateListeners = new Set<(state: WhatsAppSessionState) => void>();
   readonly #upsertListeners = new Set<UpsertListener>();
   readonly #unread: Array<{ messages: WAMessage[]; type: string }> = [];
@@ -161,6 +175,8 @@ export class WhatsAppSession {
   readonly #postChats = new Map<string, string>();
   readonly #noLid = new Map<string, number>();
   readonly #groups = new Map<string, { metadata: GroupMetadata; at: number }>();
+  readonly #handling = new Map<BinaryNode, number>();
+  #stalls: number[] = [];
   #socket: WhatsAppSocket | null = null;
   #state: WhatsAppSessionState = "stopped";
   #started = false;
@@ -169,6 +185,7 @@ export class WhatsAppSession {
   #restartedOnce = false;
   #codeShown = false;
   #openedAt = 0;
+  #socketOpenedAt = 0;
   #historySent = false;
   #historySentAtOpen = false;
   #lastFrameAt = 0;
@@ -183,6 +200,7 @@ export class WhatsAppSession {
     this.#pairing = options.pairing ?? false;
     this.#fetchVersion = options.fetchVersion ?? webVersion;
     this.#now = options.now ?? Date.now;
+    this.#readOnly = options.readOnly ?? (() => false);
   }
 
   get state(): WhatsAppSessionState {
@@ -231,12 +249,14 @@ export class WhatsAppSession {
     this.#historySent = this.#store.linked;
     this.#browserName = options.codeLink ? "Chrome" : "OpenBot";
     this.#attempt = 0;
+    this.#stalls = [];
     this.#setState("connecting");
     void this.#connect();
   }
 
   reconnect(): void {
     if (!this.#started || this.#state === "logged_out" || this.#state === "replaced") return;
+    if (this.#state === "failing") this.#stalls = [];
     this.#attempt = 0;
     this.#dropSocket();
     this.#setState("reconnecting");
@@ -277,7 +297,11 @@ export class WhatsAppSession {
 
   isOwnPost(messageId: string): boolean {
     const at = this.#echoes.get(messageId);
-    return (at !== undefined && this.#now() - at < ECHO_TTL_MS) || this.#store.hasOutbound(messageId);
+    return (
+      (at !== undefined && this.#now() - at < ECHO_TTL_MS) ||
+      this.#store.hasOutbound(messageId) ||
+      this.#store.getPost(messageId)?.own === true
+    );
   }
 
   send(
@@ -285,9 +309,12 @@ export class WhatsAppSession {
     content: AnyMessageContent,
     options?: MiscMessageGenerationOptions,
   ): Effect.Effect<WAMessage, MessagingAdapterError> {
-    return Effect.tryPromise({
-      try: () => this.#queue(jid, () => this.#sendNow(jid, content, options)),
-      catch: (cause) => new MessagingAdapterError({ cause }),
+    return Effect.gen({ self: this }, function* () {
+      const needsConfirmation = yield* WhatsAppPostNeedsConfirmation;
+      return yield* Effect.tryPromise({
+        try: () => this.#queue(jid, () => this.#sendNow(jid, content, needsConfirmation, options)),
+        catch: (cause) => new MessagingAdapterError({ cause }),
+      });
     });
   }
 
@@ -378,6 +405,11 @@ export class WhatsAppSession {
     socket.ws.on(MESSAGE_ACK, (node) => {
       if (this.#socket === socket && node.attrs.id) this.#acks.get(node.attrs.id)?.({ error: node.attrs.error });
     });
+    socket.ws.on(NODE_HANDLING, (node, started) => {
+      if (this.#socket !== socket) return;
+      if (started === true) this.#handling.set(node, this.#now());
+      else this.#handling.delete(node);
+    });
   }
 
   #update(socket: WhatsAppSocket, update: Partial<ConnectionState>): void {
@@ -388,6 +420,7 @@ export class WhatsAppSession {
     }
     if (update.connection === "open") {
       this.#openedAt = this.#now();
+      this.#socketOpenedAt = this.#openedAt;
       this.#historySentAtOpen = this.#historySent;
       if (this.#store.linked) this.#historySent = true;
       this.#lastFrameAt = this.#openedAt;
@@ -399,7 +432,7 @@ export class WhatsAppSession {
     if (update.connection !== "close") return;
     const code = statusCode(update.lastDisconnect?.error);
     const decision = closeDecision(code, this.#pairing && !this.#store.linked, this.#restartedOnce, this.#codeShown);
-    if (this.#openedAt && this.#now() - this.#openedAt >= STABLE_MS) this.#attempt = 0;
+    if (this.#socketOpenedAt && this.#now() - this.#socketOpenedAt >= STABLE_MS) this.#attempt = 0;
     this.#dropSocket();
     const error = update.lastDisconnect?.error;
     logger.warn("A WhatsApp socket closed.", {
@@ -442,11 +475,32 @@ export class WhatsAppSession {
   #startWatchdog(): void {
     if (this.#watchdog) return;
     this.#watchdog = setInterval(() => {
-      if (this.#state !== "open" || this.#now() - this.#lastFrameAt < WATCHDOG_SILENCE_MS) return;
-      logger.warn("A WhatsApp socket went silent; reconnecting.");
-      this.reconnect();
+      if (this.#state !== "open") return;
+      if (this.#now() - this.#lastFrameAt >= WATCHDOG_SILENCE_MS) {
+        logger.warn("A WhatsApp socket went silent; reconnecting.");
+        this.reconnect();
+        return;
+      }
+      const oldest = this.#handling.values().next();
+      if (this.#historySentAtOpen && !oldest.done && this.#now() - oldest.value >= STALL_MS) this.#stalled();
     }, WATCHDOG_INTERVAL_MS);
     this.#watchdog.unref?.();
+  }
+
+  #stalled(): void {
+    const now = this.#now();
+    this.#stalls = [...this.#stalls.filter((at) => now - at < STALL_WINDOW_MS), now];
+    const stop = this.#stalls.length >= STALL_LIMIT;
+    logger.warn("A WhatsApp socket stopped delivering messages.", {
+      reason: "message_stalled",
+      action: stop ? "stop" : "reconnect",
+    });
+    if (!stop) {
+      this.reconnect();
+      return;
+    }
+    this.#dropSocket();
+    this.#setState("failing");
   }
 
   #dropSocket(): void {
@@ -454,6 +508,8 @@ export class WhatsAppSession {
     this.#retryTimer = null;
     if (this.#watchdog) clearInterval(this.#watchdog);
     this.#watchdog = null;
+    this.#handling.clear();
+    this.#socketOpenedAt = 0;
     const socket = this.#socket;
     this.#socket = null;
     if (!socket) return;
@@ -490,7 +546,12 @@ export class WhatsAppSession {
     return next;
   }
 
-  async #sendNow(jid: string, content: AnyMessageContent, options?: MiscMessageGenerationOptions): Promise<WAMessage> {
+  async #sendNow(
+    jid: string,
+    content: AnyMessageContent,
+    needsConfirmation: boolean,
+    options?: MiscMessageGenerationOptions,
+  ): Promise<WAMessage> {
     let messageId = options?.messageId;
     const deadline = this.#now() + SEND_DEADLINE_MS;
     for (let attempt = 1; ; attempt += 1) {
@@ -498,6 +559,7 @@ export class WhatsAppSession {
       const address = this.#postChat(content) ?? (await this.#address(socket, jid));
       const gap = CHAT_PACING_MS * (1 + Math.random() / 2) - (this.#now() - (this.#lastSend.get(jid) ?? 0));
       if (gap > 0) await new Promise((resume) => setTimeout(resume, gap));
+      if (this.#readOnly(jid)) throw new Error("place_read_only");
       messageId ??= generateMessageIDV2(socket.user?.id);
       this.#remember(messageId);
       const ack = this.#ackOf(messageId);
@@ -509,7 +571,14 @@ export class WhatsAppSession {
         });
         this.#lastSend.set(jid, this.#now());
         if (!sent?.key.id) throw new Error("no_message_id");
-        const result = await ack.promise;
+        const result = await ack.wait();
+        if (result === "timeout" && this.#socket === socket && this.#acks.size === 1) {
+          logger.warn("A WhatsApp socket stopped delivering messages.", {
+            reason: "post_unconfirmed",
+            action: "reconnect",
+          });
+          this.reconnect();
+        }
         if (result === "closed" && this.#started) {
           if (attempt >= SEND_ATTEMPTS) throw new Error("not_confirmed");
           continue;
@@ -518,6 +587,7 @@ export class WhatsAppSession {
           throw attempt > 1 ? new Error("not_confirmed") : new WhatsAppRefusedError(result.error);
         if (sent.message) this.#store.putOutbound(sent.key.id, sent.message);
         if (isPnUser(jid)) remember(this.#postChats, messageId, address);
+        if (result === "timeout" && needsConfirmation) throw new WhatsAppPostUnconfirmed(sent.key.id);
         return sent;
       } finally {
         ack.cancel();
@@ -552,16 +622,19 @@ export class WhatsAppSession {
     return key?.id ? this.#postChats.get(key.id) : undefined;
   }
 
-  #ackOf(messageId: string): { promise: Promise<AckResult>; cancel: () => void } {
+  #ackOf(messageId: string): { wait: () => Promise<AckResult>; cancel: () => void } {
     let finish: (result: AckResult) => void = () => undefined;
     const promise = new Promise<AckResult>((resolve) => {
       finish = resolve;
     });
-    const timer = setTimeout(() => finish("timeout"), ACK_WAIT_MS);
-    timer.unref?.();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     this.#acks.set(messageId, finish);
     return {
-      promise,
+      wait: () => {
+        timer = setTimeout(() => finish("timeout"), ACK_WAIT_MS);
+        timer.unref?.();
+        return promise;
+      },
       cancel: () => {
         clearTimeout(timer);
         if (this.#acks.get(messageId) === finish) this.#acks.delete(messageId);
@@ -655,5 +728,13 @@ const baileysLogger: SocketConfig["logger"] = {
 
 function fixedText(object: unknown, message?: string): string {
   const text = typeof message === "string" ? message : typeof object === "string" ? object : "event";
-  return text.replace(/[0-9]{5,}/gu, "…").slice(0, 200);
+  const reason = LINES_WITH_REASON.has(text) ? errorReason(object) : undefined;
+  return (reason ? `${text}: ${reason}` : text).replace(/[0-9]{5,}/gu, "…").slice(0, 200);
+}
+
+const LINES_WITH_REASON = new Set(["failed to decrypt message"]);
+
+function errorReason(object: unknown): string | undefined {
+  if (typeof object !== "object" || object === null || !("err" in object)) return undefined;
+  return object.err instanceof Error ? object.err.message : undefined;
 }

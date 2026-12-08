@@ -1,3 +1,4 @@
+import { type CustomServerPlan, optionalCustomServerPayment } from "@openbot/contracts/custom-server-plans";
 import { type HostKeyHandover, optionalHostKeyHandovers } from "@openbot/contracts/host-key-handover";
 import {
   createInviteUrl,
@@ -10,7 +11,22 @@ import {
   selfHostedApiOrigin,
 } from "@openbot/contracts/invite-links";
 import type { MobileConnectHostBinding } from "@openbot/contracts/mobile-connect";
-import { decodeRemoteSession, decodeRemoteSessionTicket } from "@openbot/contracts/remote-control-plane";
+import {
+  type AcceptedOwnerTransfer,
+  decodeAcceptedOwnerTransfer,
+  decodeIncomingOwnerTransfers,
+  decodeListedOwnerTransfers,
+  decodeOwnerTransfer,
+  decodePendingOwnerTransfer,
+  type OwnerTransfer,
+} from "@openbot/contracts/owner-transfer";
+import {
+  decodeRemoteSession,
+  decodeRemoteSessionStart,
+  decodeRemoteSessionTicket,
+  type RemoteSessionStart,
+  type RemoteSessionTicket,
+} from "@openbot/contracts/remote-control-plane";
 import { isBoolean, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import {
   optionalServerAppearanceField,
@@ -19,6 +35,13 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import { referenceFrom, safeReference } from "@openbot/user-errors/reference";
 import { Deferred, Effect, Schema, Semaphore } from "effect";
+import { accountAccessTokens } from "./account-access-token";
+import {
+  accountBookmark,
+  accountBookmarkHeaders,
+  adoptAccountBookmark,
+  rememberAccountBookmark,
+} from "./account-bookmark";
 import { runTeamEffect } from "./effect-boundary";
 import {
   followHostKeyHandovers,
@@ -27,6 +50,7 @@ import {
   remoteHostFingerprint,
 } from "./host-key-handover";
 import type { TeamClientFetch } from "./index";
+import { ListedOwnerTransfers } from "./listed-owner-transfers";
 
 export interface RemoteTeamHost {
   hostId: string;
@@ -37,10 +61,14 @@ export interface RemoteTeamHost {
   membershipId: string;
   role: "owner" | "admin" | "member";
   memberLimit?: number;
+  licenseRaisesMemberLimit?: boolean;
   hosted?: boolean;
+  hidden?: true;
   restartAvailable?: boolean;
   storageGb?: number;
   keyChangedAt?: number;
+  paymentRequired?: true;
+  customPlan?: CustomServerPlan;
 }
 
 export interface RemoteTeamMember {
@@ -105,6 +133,10 @@ function directoryFailure(message: string, reference: string | null = null): Rem
   return new RemoteDirectoryOperationError({ message, reference });
 }
 
+function isGoneSession(error: DirectoryFailure): boolean {
+  return error instanceof RemoteDirectoryError && (error.status === 403 || error.status === 404);
+}
+
 const DIRECTORY_ERROR_TEXT = new Map<string, string>([
   ["invite_already_used", sourceText("error.remote.inviteAlreadyUsed")],
   ["invite_not_found", sourceText("error.remote.inviteNotFound")],
@@ -130,6 +162,15 @@ function directoryDecode<A>(decode: () => A): Effect.Effect<A, RemoteDirectoryOp
   });
 }
 
+export type LiveSessionTicket = (sessionId: string, clientPublicKey: string) => Promise<RemoteSessionTicket | null>;
+export type LiveHostList = (
+  bookmark: string | null,
+) => Promise<{ readonly body: unknown; readonly bookmark: string | null } | null>;
+export interface HostListCache {
+  readonly read: () => Promise<unknown>;
+  readonly write: (body: unknown) => Promise<void>;
+}
+
 export class RemoteTeamDirectoryClient {
   readonly #apiUrl: string;
   readonly #authentication: { kind: "bearer"; token: string } | { kind: "browser" };
@@ -138,7 +179,11 @@ export class RemoteTeamDirectoryClient {
   readonly #pairedHost: MobileConnectHostBinding | undefined;
   readonly #inviteLinks: InviteLinkOptions;
   readonly #verifyHostKeySignature: HostKeySignatureCheck;
+  readonly #liveTicket: LiveSessionTicket | undefined;
+  readonly #liveHosts: LiveHostList | undefined;
+  readonly #hostListCache: HostListCache | undefined;
   readonly #pinLock = Semaphore.makeUnsafe(1);
+  readonly #listedTransfers = new ListedOwnerTransfers();
 
   constructor(
     input: {
@@ -148,6 +193,9 @@ export class RemoteTeamDirectoryClient {
       pairedHost?: MobileConnectHostBinding;
       inviteLinks?: InviteLinkOptions;
       verifyHostKeySignature: HostKeySignatureCheck;
+      liveTicket?: LiveSessionTicket;
+      liveHosts?: LiveHostList;
+      hostListCache?: HostListCache;
     } & ({ token: string; authentication?: never } | { token?: never; authentication: { kind: "browser" } }),
   ) {
     this.#apiUrl = input.apiUrl;
@@ -156,6 +204,9 @@ export class RemoteTeamDirectoryClient {
     this.#fetch = input.fetch;
     this.#pairedHost = input.pairedHost;
     this.#verifyHostKeySignature = input.verifyHostKeySignature;
+    this.#liveTicket = input.liveTicket;
+    this.#liveHosts = input.liveHosts;
+    this.#hostListCache = input.hostListCache;
     this.#inviteLinks = { selfHostedApiOrigin: selfHostedApiOrigin(input.apiUrl), ...input.inviteLinks };
     const keys = new Map<string, string>();
     this.#hostKeys = input.hostKeys ?? {
@@ -168,9 +219,10 @@ export class RemoteTeamDirectoryClient {
 
   listHosts(): Effect.Effect<RemoteTeamHost[], DirectoryFailure> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<RemoteTeamHost[], DirectoryFailure> {
-      const value = yield* this.#request("/v2/remote/hosts/");
+      const value = yield* this.#hostList();
       if (!isDynamicRecord(value) || !Array.isArray(value.hosts))
         return yield* directoryFailure("The server list is invalid.");
+      this.#listedTransfers.record(decodeListedOwnerTransfers(value));
       const handoversByHost = new Map<string, HostKeyHandover[]>();
       const hosts = yield* Effect.all(
         value.hosts.map((candidate) =>
@@ -178,6 +230,7 @@ export class RemoteTeamDirectoryClient {
             if (!isDynamicRecord(candidate) || !isString(candidate.devicePublicKey) || !candidate.devicePublicKey)
               return [];
             const memberLimit = candidate.memberLimit;
+            const licenseRaisesMemberLimit = candidate.licenseRaisesMemberLimit;
             const hosted = candidate.hosted;
             const restartAvailable = candidate.restartAvailable;
             const storageGb = candidate.storageGb;
@@ -214,10 +267,13 @@ export class RemoteTeamDirectoryClient {
                 membershipId: candidate.membershipId,
                 role: candidate.role,
                 ...(memberLimit === undefined ? {} : { memberLimit }),
+                ...(isBoolean(licenseRaisesMemberLimit) ? { licenseRaisesMemberLimit } : {}),
                 ...(isBoolean(hosted) ? { hosted } : {}),
+                ...(candidate.hidden === true ? { hidden: true as const } : {}),
                 ...(isBoolean(restartAvailable) ? { restartAvailable } : {}),
                 ...(isNumber(storageGb) && Number.isSafeInteger(storageGb) && storageGb >= 1 ? { storageGb } : {}),
                 ...(keyChangedAt === null ? {} : { keyChangedAt }),
+                ...optionalCustomServerPayment(candidate),
               },
             ];
           }),
@@ -359,6 +415,69 @@ export class RemoteTeamDirectoryClient {
     });
   }
 
+  pendingOwnerTransfer(hostId: string): Effect.Effect<OwnerTransfer | null, DirectoryFailure> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<OwnerTransfer | null, DirectoryFailure> {
+      const value = yield* this.#request(`/v2/remote/hosts/${encodeURIComponent(hostId)}/owner-transfer`);
+      return yield* directoryDecode(() => decodePendingOwnerTransfer(value));
+    });
+  }
+
+  startOwnerTransfer(hostId: string, email: string): Effect.Effect<OwnerTransfer, DirectoryFailure> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<OwnerTransfer, DirectoryFailure> {
+      const value = yield* this.#request(`/v2/remote/hosts/${encodeURIComponent(hostId)}/owner-transfer`, {
+        method: "POST",
+        body: { email },
+      });
+      return yield* directoryDecode(() => decodeOwnerTransfer(value));
+    });
+  }
+
+  cancelOwnerTransfer(hostId: string): Effect.Effect<void, DirectoryFailure> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<void, DirectoryFailure> {
+      yield* this.#request(`/v2/remote/hosts/${encodeURIComponent(hostId)}/owner-transfer`, { method: "DELETE" });
+    });
+  }
+
+  incomingOwnerTransfers(): Effect.Effect<OwnerTransfer[], DirectoryFailure> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<OwnerTransfer[], DirectoryFailure> {
+      if (!this.#listedTransfers.hostsListed()) return [];
+      const listed = this.#listedTransfers.live();
+      if (listed) return listed;
+      const value = yield* this.#request("/v2/remote/owner-transfers/");
+      return yield* directoryDecode(() => decodeIncomingOwnerTransfers(value));
+    });
+  }
+
+  listedOwnerTransfersKey(): string | null {
+    return this.#listedTransfers.key();
+  }
+
+  acceptOwnerTransfer(transferId: string): Effect.Effect<AcceptedOwnerTransfer, DirectoryFailure> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<AcceptedOwnerTransfer, DirectoryFailure> {
+      const value = yield* this.#request(`/v2/remote/owner-transfers/${encodeURIComponent(transferId)}/accept`, {
+        method: "POST",
+      });
+      this.#listedTransfers.settle(transferId);
+      return yield* directoryDecode(() => decodeAcceptedOwnerTransfer(value));
+    });
+  }
+
+  declineOwnerTransfer(transferId: string): Effect.Effect<void, DirectoryFailure> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<void, DirectoryFailure> {
+      yield* this.#request(`/v2/remote/owner-transfers/${encodeURIComponent(transferId)}/decline`, {
+        method: "POST",
+      });
+      this.#listedTransfers.settle(transferId);
+    });
+  }
+
+  setHostHidden(hostId: string, hidden: boolean): Effect.Effect<void, DirectoryFailure> {
+    return this.#request(`/v2/remote/hosts/${encodeURIComponent(hostId)}/hidden`, {
+      method: "PUT",
+      body: { hidden },
+    }).pipe(Effect.asVoid);
+  }
+
   removeOwnedHost(hostId: string): Effect.Effect<void, DirectoryFailure> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<void, DirectoryFailure> {
       yield* this.#request(`/v2/remote/hosts/${encodeURIComponent(hostId)}/`, { method: "DELETE" }).pipe(
@@ -379,25 +498,29 @@ export class RemoteTeamDirectoryClient {
     hostId: string,
     clientPublicKey: string,
     existingSessionId: string | null = null,
+    onStarted?: (sessionId: string) => void,
   ): Effect.Effect<RemoteTeamBootstrap, DirectoryFailure> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<RemoteTeamBootstrap, DirectoryFailure> {
       if (existingSessionId) {
         const existing = yield* this.#ticket(existingSessionId, clientPublicKey).pipe(
-          Effect.catch((error) =>
-            error instanceof RemoteDirectoryError && (error.status === 403 || error.status === 404)
-              ? Effect.succeed(null)
-              : Effect.fail(error),
-          ),
+          Effect.catch((error) => (isGoneSession(error) ? Effect.succeed(null) : Effect.fail(error))),
         );
         if (existing) return existing;
       }
-      const sessionId = yield* this.startSession(hostId);
+      const started = yield* this.#startSessionWithTicket(hostId, clientPublicKey);
+      onStarted?.(started.sessionId);
+      if (started.ticket) {
+        return { sessionId: started.sessionId, signalUrl: started.ticket.signalUrl, ticket: started.ticket.ticket };
+      }
+      const sessionId = started.sessionId;
       return yield* this.#ticket(sessionId, clientPublicKey).pipe(
         Effect.catch((error) =>
-          this.endSession(sessionId).pipe(
-            Effect.catch(() => Effect.void),
-            Effect.andThen(Effect.fail(error)),
-          ),
+          isGoneSession(error)
+            ? this.endSession(sessionId).pipe(
+                Effect.catch(() => Effect.void),
+                Effect.andThen(Effect.fail(error)),
+              )
+            : Effect.fail(error),
         ),
       );
     });
@@ -407,6 +530,19 @@ export class RemoteTeamDirectoryClient {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<string, DirectoryFailure> {
       const value = yield* this.#request("/v2/remote/sessions/", { method: "POST", body: { hostId } });
       return (yield* directoryDecode(() => decodeRemoteSession(value))).sessionId;
+    });
+  }
+
+  #startSessionWithTicket(
+    hostId: string,
+    clientPublicKey: string,
+  ): Effect.Effect<RemoteSessionStart, DirectoryFailure> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<RemoteSessionStart, DirectoryFailure> {
+      const value = yield* this.#request("/v2/remote/sessions/", {
+        method: "POST",
+        body: { hostId, clientPublicKey },
+      });
+      return yield* directoryDecode(() => decodeRemoteSessionStart(value));
     });
   }
 
@@ -530,12 +666,38 @@ export class RemoteTeamDirectoryClient {
 
   #ticket(sessionId: string, clientPublicKey: string): Effect.Effect<RemoteTeamBootstrap, DirectoryFailure> {
     return Effect.gen({ self: this }, function* () {
+      const liveTicket = this.#liveTicket;
+      const live = liveTicket ? yield* Effect.promise(() => liveTicket(sessionId, clientPublicKey)) : null;
+      if (live) return { sessionId, signalUrl: live.signalUrl, ticket: live.ticket };
       const value = yield* this.#request(`/v2/remote/sessions/${encodeURIComponent(sessionId)}/ticket`, {
         method: "POST",
         body: { clientPublicKey },
       });
       const ticket = yield* directoryDecode(() => decodeRemoteSessionTicket(value));
       return { sessionId, signalUrl: ticket.signalUrl, ticket: ticket.ticket };
+    });
+  }
+
+  #hostList(): Effect.Effect<unknown, DirectoryFailure> {
+    const cache = this.#hostListCache;
+    if (!cache) return this.#loadHostList();
+    return Effect.gen({ self: this }, function* () {
+      const cached = yield* Effect.promise(() => cache.read().catch(() => null));
+      if (cached !== null && cached !== undefined) return cached;
+      const body = yield* this.#loadHostList();
+      yield* Effect.promise(() => cache.write(body).catch(() => undefined));
+      return body;
+    });
+  }
+
+  #loadHostList(): Effect.Effect<unknown, DirectoryFailure> {
+    const liveHosts = this.#liveHosts;
+    if (!liveHosts) return this.#request("/v2/remote/hosts/");
+    return Effect.gen({ self: this }, function* () {
+      const live = yield* Effect.promise(() => liveHosts(accountBookmark(this.#apiUrl)));
+      if (!live) return yield* this.#request("/v2/remote/hosts/");
+      adoptAccountBookmark(this.#apiUrl, live.bookmark);
+      return live.body;
     });
   }
 
@@ -551,32 +713,49 @@ export class RemoteTeamDirectoryClient {
       }),
       ({ controller }) =>
         Effect.gen({ self: this }, function* () {
-          const browser = this.#authentication.kind === "browser";
-          const response = yield* Effect.tryPromise({
-            try: () =>
-              this.#fetch(new URL(browser ? `/api/browser${path}` : path, this.#apiUrl), {
-                ...(browser ? { credentials: "same-origin" as const } : {}),
-                method: options.method ?? "GET",
-                headers: {
-                  ...(this.#authentication.kind === "bearer" && options.authenticated !== false
-                    ? { Authorization: `Bearer ${this.#authentication.token}` }
+          const authentication = this.#authentication;
+          const browser = authentication.kind === "browser";
+          const url = new URL(browser ? `/api/browser${path}` : path, this.#apiUrl);
+          const method = options.method ?? "GET";
+          const send = (bearer: string | null) =>
+            Effect.tryPromise({
+              try: () =>
+                this.#fetch(url, {
+                  ...(browser ? { credentials: "same-origin" as const } : {}),
+                  method,
+                  headers: {
+                    ...accountBookmarkHeaders(url),
+                    ...(bearer === null ? {} : { Authorization: `Bearer ${bearer}` }),
+                    ...(browser
+                      ? { "X-OpenBot-Browser": "1", "Content-Type": "application/json" }
+                      : options.body
+                        ? { "Content-Type": "application/json" }
+                        : {}),
+                  },
+                  ...(options.body || (browser && options.method === "POST")
+                    ? { body: JSON.stringify(options.body ?? {}) }
                     : {}),
-                  ...(browser
-                    ? { "X-OpenBot-Browser": "1", "Content-Type": "application/json" }
-                    : options.body
-                      ? { "Content-Type": "application/json" }
-                      : {}),
-                },
-                ...(options.body || (browser && options.method === "POST")
-                  ? { body: JSON.stringify(options.body ?? {}) }
-                  : {}),
-                signal: controller.signal,
-              }),
-            catch: () =>
-              controller.signal.aborted
-                ? directoryFailure(sourceText("error.remote.directoryTimeout"), "timeout/directory")
-                : directoryFailure(sourceText("error.remote.directoryUnreachable"), "network/directory"),
-          });
+                  signal: controller.signal,
+                }),
+              catch: () =>
+                controller.signal.aborted
+                  ? directoryFailure(sourceText("error.remote.directoryTimeout"), "timeout/directory")
+                  : directoryFailure(sourceText("error.remote.directoryUnreachable"), "network/directory"),
+            });
+          const response =
+            authentication.kind === "bearer" && options.authenticated !== false
+              ? yield* accountAccessTokens.send(
+                  {
+                    apiUrl: this.#apiUrl,
+                    sessionToken: authentication.token,
+                    path,
+                    method,
+                    fetch: (input, init) => this.#fetch(input, init),
+                  },
+                  send,
+                )
+              : yield* send(null);
+          rememberAccountBookmark(url, response);
           const value = yield* directoryIO(() => response.json()).pipe(Effect.catch(() => Effect.succeed(null)));
           if (!response.ok) return yield* directoryError(response.status, value);
           return value;

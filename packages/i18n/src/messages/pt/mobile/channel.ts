@@ -43,6 +43,10 @@ export const messages = {
   "mobile.channel.chat.deletedNotice": "Canal excluído. Apenas visualização.",
   "mobile.channel.chat.waitBusy": "Aguardando - {name} está trabalhando em {channel}",
   "mobile.channel.chat.waitFull": "Aguardando - {name} começa quando uma tarefa em andamento terminar",
+  "mobile.channel.chat.waitPlace":
+    "Aguardando - {name} começa quando houver um lugar livre. Trabalhando agora: {working}",
+  "mobile.channel.chat.waitFolder": "Aguardando - {holder} usa a pasta {folder} antes de {name}",
+  "mobile.channel.chat.waitBrowser": "Aguardando - {holder} usa o navegador antes de {name}",
   "mobile.channel.records.connect": "Conecte-se ao servidor para editar este canal.",
   "mobile.channel.records.loadFailed": "Não foi possível carregar as configurações do canal.",
   "mobile.channel.records.gone": "Este item não está mais disponível.",
@@ -78,6 +82,9 @@ export const messages = {
   "mobile.channel.form.deselectAll": "Desmarcar tudo",
   "mobile.channel.form.memories": "Memórias",
   "mobile.channel.form.routines": "Rotinas",
+  "mobile.channel.folders.description":
+    "Todos os membros de {channel} podem alterar arquivos e executar comandos nestas pastas.",
+  "mobile.channel.folders.removeBody": "Os membros de {channel} não podem mais alterar arquivos em {folder}",
   "mobile.channel.form.deleteTitle": "Excluir canal?",
   "mobile.channel.form.deleteBody":
     "Isso para o canal. O histórico continua em Canais excluídos, somente para visualização. Você pode restaurá-lo de lá. Os agentes membros são mantidos.",

@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CustomProviderReasoningEffort } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
-import { type CustomProviderConfig, customModelOutputLimit, isMistralApi } from "./opencode-config";
+import {
+  type CustomProviderConfig,
+  customModelOutputLimit,
+  customProviderSecretValues,
+  isMistralApi,
+} from "./opencode-config";
 import type { PiMcpExtension } from "./pi-mcp";
 import { providerCall } from "./provider-client-effects";
 
@@ -14,9 +19,10 @@ const DEFAULT_CONTEXT_WINDOW = 128_000;
 interface EndpointPayload {
   readonly id: string;
   readonly name: string;
-  readonly api: "openai-completions" | "mistral-conversations";
+  readonly api: "openai-completions" | "mistral-conversations" | "google-generative-ai";
   readonly baseUrl: string;
   readonly apiKey: string | null;
+  readonly authHeader: boolean;
   readonly headers: Readonly<Record<string, string>>;
   readonly models: readonly PiModelPayload[];
   readonly compat?: PiCompat;
@@ -25,6 +31,7 @@ interface EndpointPayload {
 interface PiCompat {
   readonly supportsStore: false;
   readonly supportsDeveloperRole: false;
+  readonly supportsLongCacheRetention: false;
 }
 
 function keepsPiCompat(baseUrl: string): boolean {
@@ -38,12 +45,27 @@ function keepsPiCompat(baseUrl: string): boolean {
   );
 }
 
-function piEndpoint(baseUrl: string): Pick<EndpointPayload, "api" | "baseUrl" | "compat"> {
+const GEMINI_API_HOST = "generativelanguage.googleapis.com";
+const GEMINI_OPENAI_SUFFIX = /\/openai\/*$/u;
+
+function geminiNativeBaseUrl(baseUrl: string): string | null {
+  const url = URL.parse(baseUrl);
+  if (url?.protocol !== "https:" || url.hostname !== GEMINI_API_HOST || url.search || url.hash) return null;
+  if (!GEMINI_OPENAI_SUFFIX.test(url.pathname)) return null;
+  return `${url.origin}${url.pathname.replace(GEMINI_OPENAI_SUFFIX, "")}`;
+}
+
+function piEndpoint(endpoint: CustomProviderConfig): Pick<EndpointPayload, "api" | "baseUrl" | "compat"> {
+  const { baseUrl } = endpoint;
   if (isMistralApi(baseUrl)) return { api: "mistral-conversations", baseUrl: baseUrl.replace(/\/v1\/*$/u, "") };
+  const geminiBaseUrl = endpoint.apiKey ? geminiNativeBaseUrl(baseUrl) : null;
+  if (geminiBaseUrl) return { api: "google-generative-ai", baseUrl: geminiBaseUrl };
   return {
     api: "openai-completions",
     baseUrl,
-    ...(keepsPiCompat(baseUrl) ? {} : { compat: { supportsStore: false, supportsDeveloperRole: false } }),
+    ...(keepsPiCompat(baseUrl)
+      ? {}
+      : { compat: { supportsStore: false, supportsDeveloperRole: false, supportsLongCacheRetention: false } }),
   };
 }
 
@@ -60,16 +82,21 @@ type PiThinkingLevelMap = Readonly<
   Record<"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max", CustomProviderReasoningEffort | null>
 >;
 
-function thinkingLevelMap(efforts: readonly CustomProviderReasoningEffort[]): PiThinkingLevelMap {
+function thinkingLevelMap(
+  efforts: readonly CustomProviderReasoningEffort[],
+  api: EndpointPayload["api"],
+): PiThinkingLevelMap {
   const accepted = (effort: CustomProviderReasoningEffort) => (efforts.includes(effort) ? effort : null);
+  const acceptedAboveHigh = (effort: CustomProviderReasoningEffort) =>
+    api === "google-generative-ai" ? null : accepted(effort);
   return {
     off: accepted("none"),
     minimal: accepted("minimal"),
     low: accepted("low"),
     medium: accepted("medium"),
     high: accepted("high"),
-    xhigh: accepted("xhigh"),
-    max: accepted("max"),
+    xhigh: acceptedAboveHigh("xhigh"),
+    max: acceptedAboveHigh("max"),
   };
 }
 
@@ -86,6 +113,7 @@ const SOURCE = `export default function (pi) {
       baseUrl: endpoint.baseUrl,
       api: endpoint.api,
       apiKey: endpoint.apiKey ? literal(endpoint.apiKey) : "openbot",
+      ...(endpoint.authHeader ? { authHeader: true } : {}),
       headers: Object.fromEntries(Object.entries(endpoint.headers).map(([name, value]) => [name, literal(value)])),
       models: endpoint.models.map((model) => ({
         type: "chat",
@@ -105,11 +133,13 @@ const SOURCE = `export default function (pi) {
 `;
 
 function payload(endpoint: CustomProviderConfig): EndpointPayload {
+  const piApi = piEndpoint(endpoint);
   return {
     id: endpoint.id,
     name: endpoint.name,
-    ...piEndpoint(endpoint.baseUrl),
+    ...piApi,
     apiKey: endpoint.apiKey,
+    authHeader: piApi.api === "openai-completions" && Boolean(endpoint.apiKey),
     headers: Object.fromEntries(endpoint.headers.map((header) => [header.name, header.value])),
     models: endpoint.models.map((model) => {
       const contextWindow = model.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
@@ -118,7 +148,9 @@ function payload(endpoint: CustomProviderConfig): EndpointPayload {
         name: model.name,
         contextWindow,
         maxTokens: customModelOutputLimit(model, contextWindow),
-        ...(model.reasoningEfforts?.length ? { thinkingLevelMap: thinkingLevelMap(model.reasoningEfforts) } : {}),
+        ...(model.reasoningEfforts?.length
+          ? { thinkingLevelMap: thinkingLevelMap(model.reasoningEfforts, piApi.api) }
+          : {}),
         input: model.inputs?.includes("image") ? ["text", "image"] : ["text"],
       };
     }),
@@ -126,14 +158,7 @@ function payload(endpoint: CustomProviderConfig): EndpointPayload {
 }
 
 export function piCustomEndpointSecrets(endpoints: readonly CustomProviderConfig[]): string[] {
-  return endpoints
-    .filter((endpoint) => endpoint.models.length > 0)
-    .flatMap((endpoint) => {
-      const names = new Set([endpoint.id.toLowerCase(), endpoint.name.toLowerCase()]);
-      return [endpoint.apiKey ?? "", ...endpoint.headers.map((header) => header.value)].filter(
-        (value) => value.length > 0 && !names.has(value.toLowerCase()),
-      );
-    });
+  return customProviderSecretValues(endpoints.filter((endpoint) => endpoint.models.length > 0));
 }
 
 export const createPiCustomEndpointExtension = Effect.fn("PiCustomEndpoints.createExtension")(function* (

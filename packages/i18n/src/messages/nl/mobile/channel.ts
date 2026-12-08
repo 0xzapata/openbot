@@ -43,6 +43,9 @@ export const messages = {
   "mobile.channel.chat.deletedNotice": "Verwijderd kanaal. Alleen ter inzage.",
   "mobile.channel.chat.waitBusy": "Wachten - {name} is bezig in {channel}",
   "mobile.channel.chat.waitFull": "Wachten - {name} begint als een lopende taak klaar is",
+  "mobile.channel.chat.waitPlace": "Wachten - {name} begint als er een plek vrij is. Nu bezig: {working}",
+  "mobile.channel.chat.waitFolder": "Wachten - {holder} gebruikt de map {folder} vóór {name}",
+  "mobile.channel.chat.waitBrowser": "Wachten - {holder} gebruikt de browser vóór {name}",
   "mobile.channel.records.connect": "Maak verbinding met de server om dit kanaal te bewerken.",
   "mobile.channel.records.loadFailed": "Kan de kanaalinstellingen niet laden.",
   "mobile.channel.records.gone": "Dit item is niet meer beschikbaar.",
@@ -78,6 +81,9 @@ export const messages = {
   "mobile.channel.form.deselectAll": "Alles deselecteren",
   "mobile.channel.form.memories": "Herinneringen",
   "mobile.channel.form.routines": "Routines",
+  "mobile.channel.folders.description":
+    "Alle leden van {channel} kunnen in deze mappen bestanden wijzigen en opdrachten uitvoeren.",
+  "mobile.channel.folders.removeBody": "Leden van {channel} kunnen geen bestanden in {folder} meer wijzigen",
   "mobile.channel.form.deleteTitle": "Kanaal verwijderen?",
   "mobile.channel.form.deleteBody":
     "Hiermee stopt het kanaal. De geschiedenis blijft alleen ter inzage in Verwijderde kanalen. Je kunt het daar herstellen. Agents die lid zijn, blijven behouden.",

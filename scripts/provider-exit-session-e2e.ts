@@ -168,6 +168,7 @@ const RESUME_METHODS = PROVIDER === "codex" ? ["thread/resume"] : ["session/resu
 const unused = () => Effect.die(new Error("Not used by this check."));
 const browser: AgentBrowserHost = {
   listTabs: () => [],
+  toolCanUseTab: () => false,
   beginTakeover: unused,
   endTakeover: () => {},
   userControlTabFor: () => null,
@@ -227,6 +228,7 @@ function driverRuntime(name: string) {
   const runtime = new CuaDriverRuntime({
     executable: fakeDriver,
     endpoint: { kind: "unix-socket", directory: join(driverRoot, name) },
+    stateDirectory: join(driverRoot, `${name}-home`),
     supported: true,
     hostBundleId: "run.openbot.e2e",
     platform: "darwin",

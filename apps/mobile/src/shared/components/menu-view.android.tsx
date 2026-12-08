@@ -42,15 +42,20 @@ import PinOff from "lucide-react-native/icons/pin-off";
 import Play from "lucide-react-native/icons/play";
 import Plus from "lucide-react-native/icons/plus";
 import RotateCw from "lucide-react-native/icons/rotate-cw";
+import ScanText from "lucide-react-native/icons/scan-text";
 import Settings from "lucide-react-native/icons/settings";
 import Share from "lucide-react-native/icons/share";
 import Star from "lucide-react-native/icons/star";
 import StarOff from "lucide-react-native/icons/star-off";
+import Sun from "lucide-react-native/icons/sun";
+import SwitchCamera from "lucide-react-native/icons/switch-camera";
 import TextWrap from "lucide-react-native/icons/text-wrap";
 import Trash2 from "lucide-react-native/icons/trash";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 import Users from "lucide-react-native/icons/users";
 import X from "lucide-react-native/icons/x";
+import Zap from "lucide-react-native/icons/zap";
+import ZapOff from "lucide-react-native/icons/zap-off";
 import {
   Fragment,
   type Ref,
@@ -71,6 +76,11 @@ export type { MenuAction, MenuComponentRef } from "@expo/ui/community/menu";
 const ICONS: Partial<Record<string, LucideIcon>> = {
   archivebox: Archive,
   "arrow.clockwise": RotateCw,
+  bolt: Zap,
+  "bolt.slash": ZapOff,
+  "camera.rotate": SwitchCamera,
+  "doc.viewfinder": ScanText,
+  "sun.max": Sun,
   "arrow.down": ArrowDown,
   "arrow.triangle.branch": GitBranch,
   "arrow.up": ArrowUp,
@@ -160,7 +170,7 @@ function MenuItem({ action, colors, onPressAction }: ItemProps) {
   const Icon = typeof image === "string" ? ICONS[image] : undefined;
   const iconColor = imageColor ? String(imageColor) : color;
   const fill = typeof image === "string" && image.endsWith(".fill") ? iconColor : "none";
-  const icon = Icon ? <Icon size={18} strokeWidth={2} color={iconColor} fill={fill} /> : null;
+  const icon = Icon ? <Icon size={18} color={iconColor} fill={fill} /> : null;
   if (subactions?.length) {
     return (
       <SubMenu isDisabled={attributes?.disabled}>
@@ -328,7 +338,8 @@ function OpenedMenu({
     return () => subscription.remove();
   }, [isOpen, onOpenChange]);
 
-  const items = groups(actions).map((group, index) => (
+  const menuGroups = groups(actions);
+  const items = menuGroups.map((group, index) => (
     <Fragment key={group.map(actionId).join("|")}>
       {index > 0 ? <Separator className="mx-2.5 my-1.5" style={{ backgroundColor: colors.separator }} /> : null}
       {group.map((action) => (
@@ -336,7 +347,7 @@ function OpenedMenu({
       ))}
     </Fragment>
   ));
-  const scrolls = !visible(actions).some((action) => action.subactions?.length && !action.displayInline);
+  const scrolls = !menuGroups.flat().some((action) => action.subactions?.length);
 
   return (
     <Menu isOpen={isOpen} onOpenChange={onOpenChange} pointerEvents="none" style={StyleSheet.absoluteFill}>

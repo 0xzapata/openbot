@@ -43,6 +43,9 @@ export const messages = {
   "mobile.channel.chat.deletedNotice": "削除したチャンネルです。プレビューのみです。",
   "mobile.channel.chat.waitBusy": "待機中 - {name} は {channel} で作業しています",
   "mobile.channel.chat.waitFull": "待機中 - 実行中のタスクが終わると {name} が開始します",
+  "mobile.channel.chat.waitPlace": "待機中 - 空きができると {name} が開始します。作業中: {working}",
+  "mobile.channel.chat.waitFolder": "待機中 - {holder} がフォルダー {folder} を {name} より先に使っています",
+  "mobile.channel.chat.waitBrowser": "待機中 - {holder} がブラウザーを {name} より先に使っています",
   "mobile.channel.records.connect": "このチャンネルを編集するには、サーバーに接続してください。",
   "mobile.channel.records.loadFailed": "チャンネルの設定を読み込めませんでした。",
   "mobile.channel.records.gone": "この項目は利用できなくなりました。",
@@ -78,6 +81,9 @@ export const messages = {
   "mobile.channel.form.deselectAll": "選択を解除",
   "mobile.channel.form.memories": "メモリー",
   "mobile.channel.form.routines": "ルーティン",
+  "mobile.channel.folders.description":
+    "{channel} のすべてのメンバーが、これらのフォルダーでファイルを変更し、コマンドを実行できます。",
+  "mobile.channel.folders.removeBody": "{channel} のメンバーは {folder} のファイルを変更できなくなりました",
   "mobile.channel.form.deleteTitle": "チャンネルを削除しますか？",
   "mobile.channel.form.deleteBody":
     "チャンネルを停止します。履歴は「削除したチャンネル」にプレビュー専用で残ります。そこから復元できます。メンバーのエージェントは残ります。",

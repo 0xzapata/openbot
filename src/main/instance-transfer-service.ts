@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import type { AgentProviderId } from "@openbot/contracts/agent-providers";
+import { type AgentProviderId, MANAGED_SKILL_FOLDERS } from "@openbot/contracts/agent-providers";
 import { AVATAR_IMAGE_LIMITS, INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   AGENT_IMPORT_LIMITS,
@@ -40,12 +40,14 @@ import {
   isChannelBrowser,
   isChannelDraft,
   isChannelIcon,
+  isCodexLiveVoice,
   isCustomProviderContextWindow,
   isCustomProviderHarness,
   isCustomProviderInputs,
   isCustomProviderMaxOutput,
   isCustomProviderModelEfforts,
   isServerNotificationLevel,
+  isSpeechVoice,
   type ListChannelRoutineRunsInput,
   type ListRoutineRunsInput,
   type McpServerConfig,
@@ -65,6 +67,8 @@ import {
   type SidebarLayoutAction,
   type SidebarLayoutSnapshot,
   type SidebarPinKind,
+  sidebarFolderParents,
+  sidebarFolderTreeOrder,
   type UpdateAgentInput,
   type UpdateHostIdentityInput,
 } from "@openbot/contracts/ipc";
@@ -74,6 +78,7 @@ import {
   isEventRoutineTriggerInput,
   type SaveEventRoutineInput,
 } from "@openbot/contracts/ipc-events";
+import { withoutMcpAccountFragment } from "@openbot/contracts/mcp-accounts";
 import { isDynamicRecord, isOneOf } from "@openbot/contracts/runtime-values";
 import { INSTANCE_TRANSFER_REMOTE_BYTES } from "@openbot/contracts/team-protocol/instance-transfer-v1";
 import { sourceText } from "@openbot/i18n/source";
@@ -147,7 +152,7 @@ import {
 import { exportWorkflows, importWorkflows, type TransferWorkflowPort } from "./instance-transfer-workflows";
 import { parseAvatarImage } from "./ipc/avatar-inputs";
 import { parseHostIdentity } from "./ipc/server-inputs";
-import { MANAGED_SKILL_FOLDERS, OWNERSHIP_MARKER } from "./managed-skill-service";
+import { OWNERSHIP_MARKER } from "./managed-skill-service";
 import { readPackFolders } from "./skill-marketplace-service";
 import { isUnsafeArchivePath, normalizedFiles } from "./skill-package";
 
@@ -173,6 +178,7 @@ export interface MemberPreferences<Id> {
   server: ServerNotificationLevel | null;
   agents: { agentId: Id; level: ServerNotificationLevel }[];
   pins: { kind: SidebarPinKind; id: Id }[];
+  folderPins: { kind: SidebarPinKind; id: Id }[];
 }
 const UPLOAD_TTL_MS = 30 * 60_000;
 const SKILL_STAGING = ".openbot/import-skills";
@@ -185,6 +191,7 @@ const AVATAR_EXTENSIONS: Record<AvatarImageInput["mimeType"], string> = {
 
 interface InstanceTransferAgents extends TransferPreferenceAgents, TransferHistoryAgents {
   listAgents(): AgentSummary[];
+  agentLimit(): number;
   listRoutines(agentId: string): Routine[];
   listMemories(agentId: string): AgentMemory[];
   getMemorySelection(agentId: string): Pick<AgentMemorySelectionState, "selections">;
@@ -221,8 +228,14 @@ interface InstanceTransferAgents extends TransferPreferenceAgents, TransferHisto
   deleteChannel(channelId: string): Effect.Effect<void, unknown>;
 }
 
+interface ListedMcpServer {
+  name: string;
+  url: string;
+}
+
 interface InstanceTransferSettings {
   mcpServers(): McpServerConfig[];
+  listedMcpServers?(): readonly ListedMcpServer[];
   saveMcpServer(config: McpServerConfig): Effect.Effect<unknown, unknown>;
   customProviders(): CustomProviderSummary[];
   saveCustomProvider(input: SaveCustomProviderInput): Effect.Effect<unknown, unknown>;
@@ -468,6 +481,8 @@ export class InstanceTransferService {
         avatarHue: agent.avatarHue,
         ...(agent.avatarColor ? { avatarColor: agent.avatarColor } : {}),
         ...(agent.chatColor ? { chatColor: agent.chatColor } : {}),
+        ...(agent.liveVoice ? { liveVoice: agent.liveVoice } : {}),
+        ...(agent.spokenVoice ? { spokenVoice: agent.spokenVoice } : {}),
         avatar,
         provider: agent.provider,
         model: agent.model,
@@ -594,7 +609,7 @@ export class InstanceTransferService {
       version: INSTANCE_TRANSFER_VERSION,
       source: { appVersion: this.options.appVersion, exportedAt: this.#now().toISOString() },
       agents: manifestAgents,
-      settings: input.includeSettings ? yield* this.#readSettings(keys, channelKeys, manifestAgents) : null,
+      settings: input.includeSettings ? yield* this.#readSettings(keys, channelKeys, manifestAgents, warnings) : null,
       ...(sharedSkills.skills.length > 0 ? { sharedSkills: sharedSkills.skills } : {}),
       shared,
       signedIn: this.options.settings.signedInProviders(),
@@ -640,6 +655,7 @@ export class InstanceTransferService {
     keys: ReadonlyMap<string, string>,
     channelKeys: ReadonlyMap<string, string>,
     agents: readonly TransferAgent[],
+    warnings: string[],
   ): Effect.fn.Return<TransferSettings, ArchiveOperationError> {
     const settings = this.options.settings;
     const layout = settings.sidebar();
@@ -656,6 +672,7 @@ export class InstanceTransferService {
       for (const link of yield* settings.routineFlowLinks(agentId).pipe(Effect.mapError(failure)))
         links.set(link.id, link);
     const redact = createRedaction();
+    const listed = settings.listedMcpServers?.() ?? [];
     const positions: NonNullable<TransferSettings["routineFlowPositions"]>[number][] = [];
     if (settings.routineFlowPositions)
       for (const [agentId, agentKey] of keys)
@@ -666,18 +683,24 @@ export class InstanceTransferService {
           if (nodeKey) positions.push({ agentKey, nodeKey, x: position.x, y: position.y });
         }
     const workflows = settings.workflows
-      ? exportWorkflows(yield* settings.workflows.workflows().pipe(Effect.mapError(failure)), keys, channelKeys)
+      ? exportWorkflows(
+          yield* settings.workflows.workflows().pipe(Effect.mapError(failure)),
+          keys,
+          channelKeys,
+          warnings,
+        )
       : [];
     const order = [
       ...layout.agentOrder,
       ...Object.keys(layout.agentAssignments).filter((id) => !layout.agentOrder.includes(id)),
     ];
+    const parents = sidebarFolderParents(layout);
     return {
       mcpServers: settings.mcpServers().map((server) => ({
         ...server,
         id: "",
         args: redact.args(server.name, server.args),
-        url: redact.origin(server.name, server.url),
+        url: isListedMcpUrl(server.url, listed) ? server.url : redact.origin(server.name, server.url),
         env: server.env.map(({ key }) => ({ key, value: "" })),
         headers: server.headers.map(({ key }) => ({ key, value: "" })),
       })),
@@ -698,13 +721,25 @@ export class InstanceTransferService {
         args: redact.args(agent.name, agent.args),
         envNames: agent.envNames,
       })),
-      sidebarSections: layout.sections.map((section) => ({
-        name: section.name,
-        agentKeys: order.flatMap((agentId) => {
-          const key = keys.get(agentId);
-          return key && layout.agentAssignments[agentId] === section.id ? [key] : [];
-        }),
-      })),
+      sidebarSections: sidebarFolderTreeOrder(layout.order, parents).flatMap((sectionId) => {
+        const section = layout.sections.find((candidate) => candidate.id === sectionId);
+        if (!section) return [];
+        const keysIn = (chatKeys: ReadonlyMap<string, string>) =>
+          order.flatMap((chatId) => {
+            const key = chatKeys.get(chatId);
+            return key && layout.agentAssignments[chatId] === section.id ? [key] : [];
+          });
+        const channelKeysIn = keysIn(channelKeys);
+        const parent = layout.sections.find((candidate) => candidate.id === parents.get(section.id));
+        return [
+          {
+            name: section.name,
+            agentKeys: keysIn(keys),
+            ...(channelKeysIn.length > 0 ? { channelKeys: channelKeysIn } : {}),
+            ...(parent ? { parent: parent.name } : {}),
+          },
+        ];
+      }),
       routineFlows: [...links.values()].flatMap((link) => {
         const fromAgentKey = keys.get(link.fromAgentId);
         const toAgentKey = keys.get(link.toAgentId);
@@ -903,6 +938,10 @@ export class InstanceTransferService {
         const key = keyOf(kind, id);
         return key ? [{ kind, id: key }] : [];
       }),
+      folderPins: member.folderPins.flatMap(({ kind, id }) => {
+        const key = keyOf(kind, id);
+        return key ? [{ kind, id: key }] : [];
+      }),
     }));
     return exported.length > 0 ? { memberPreferences: exported } : {};
   }
@@ -932,6 +971,10 @@ export class InstanceTransferService {
               return id ? [{ agentId: id, level }] : [];
             }),
             pins: member.pins.flatMap(({ kind, id }) => {
+              const mapped = idOf(kind, id);
+              return mapped ? [{ kind, id: mapped }] : [];
+            }),
+            folderPins: member.folderPins.flatMap(({ kind, id }) => {
               const mapped = idOf(kind, id);
               return mapped ? [{ kind, id: mapped }] : [];
             }),
@@ -1141,10 +1184,9 @@ export class InstanceTransferService {
     const selected = staged.manifest.agents.filter((agent) => input.keys.includes(agent.key));
     if (selected.length !== input.keys.length)
       return yield* archiveFailure(new Error(sourceText("error.import.agentNotInExport")));
-    if (this.options.agents.listAgents().length + selected.length > INPUT_LIMITS.agents)
-      return yield* archiveFailure(
-        new Error(sourceText("error.import.serverAgentLimit", { limit: INPUT_LIMITS.agents })),
-      );
+    const agentLimit = this.options.agents.agentLimit();
+    if (this.options.agents.listAgents().length + selected.length > agentLimit)
+      return yield* archiveFailure(new Error(sourceText("error.import.serverAgentLimit", { limit: agentLimit })));
     const archive = yield* readArchiveEffect(staged.path, staged.limits);
     if (archive.fingerprint !== staged.fingerprint)
       return yield* archiveFailure(new Error(sourceText("error.import.exportChanged")));
@@ -1240,7 +1282,7 @@ export class InstanceTransferService {
       yield* optional(
         importWorkflows(settings.workflows, this.options.settings.workflows, agentIds, channelIds, warnings),
       );
-    if (settings) yield* optional(this.#applyLayout(settings, agentIds, routineIds, warnings));
+    if (settings) yield* optional(this.#applyLayout(settings, agentIds, channelIds, routineIds, warnings));
     if (input.includeServerPreferences && staged.manifest.memberPreferences.length > 0)
       yield* optional(
         this.#importMemberPreferences(
@@ -1332,10 +1374,16 @@ export class InstanceTransferService {
     }
 
     const servers = new Set(port.mcpServers().map((server) => server.name.toLowerCase()));
+    const listed = port.listedMcpServers?.() ?? [];
     for (const server of settings.mcpServers) {
       if (servers.has(server.name.toLowerCase())) continue;
-      const saved = yield* attempt(named(server.name), port.saveMcpServer({ ...server, id: "", enabled: false }));
-      if (saved) warnings.push(sourceText("error.import.transferMcpValues", { name: server.name }));
+      const url = cleared.has(server.name) ? (listedUrlOfOrigin(server, listed) ?? server.url) : server.url;
+      const saved = yield* attempt(named(server.name), port.saveMcpServer({ ...server, url, id: "", enabled: false }));
+      if (!saved) continue;
+      const app = server.transport === "http" && isListedMcpUrl(url, listed);
+      warnings.push(
+        sourceText(app ? "error.import.transferMcpSignIn" : "error.import.transferMcpValues", { name: server.name }),
+      );
     }
   });
 
@@ -1343,21 +1391,46 @@ export class InstanceTransferService {
     this: InstanceTransferService,
     settings: TransferSettings,
     agentIds: ReadonlyMap<string, string>,
+    channelIds: ReadonlyMap<string, string>,
     routineIds: ReadonlyMap<string, string>,
     warnings: string[],
   ) {
     const port = this.options.settings;
     let layout = port.sidebar();
-    for (const section of settings.sidebarSections) {
-      const members = section.agentKeys.flatMap((key) => {
-        const id = agentIds.get(key);
-        return id ? [id] : [];
-      });
-      if (members.length === 0) continue;
+    const sections = new Map(settings.sidebarSections.map((section) => [section.name.toLowerCase(), section]));
+    const membersOf = (section: TransferSettings["sidebarSections"][number]) => [
+      ...section.agentKeys.flatMap((key) => agentIds.get(key) ?? []),
+      ...(section.channelKeys ?? []).flatMap((key) => channelIds.get(key) ?? []),
+    ];
+    const ancestors = (name: string) => {
+      const chain: string[] = [];
+      for (
+        let parent = sections.get(name)?.parent?.toLowerCase();
+        parent !== undefined && sections.has(parent) && parent !== name && !chain.includes(parent);
+        parent = sections.get(parent)?.parent?.toLowerCase()
+      )
+        chain.push(parent);
+      return chain;
+    };
+    const needed = new Set(
+      settings.sidebarSections.flatMap((section) =>
+        membersOf(section).length > 0 ? [section.name.toLowerCase(), ...ancestors(section.name.toLowerCase())] : [],
+      ),
+    );
+    const folderIds = new Map<string, string>();
+    for (const section of settings.sidebarSections
+      .filter((candidate) => needed.has(candidate.name.toLowerCase()))
+      .sort((left, right) => ancestors(left.name.toLowerCase()).length - ancestors(right.name.toLowerCase()).length)) {
+      const members = membersOf(section);
       let target = layout.sections.find((candidate) => candidate.name.toLowerCase() === section.name.toLowerCase());
       if (!target) {
         const before = new Set(layout.sections.map((candidate) => candidate.id));
-        const created = yield* Effect.result(port.mutateSidebar({ type: "create", name: section.name }));
+        const parentId = section.parent ? folderIds.get(section.parent.toLowerCase()) : undefined;
+        let created = yield* Effect.result(
+          port.mutateSidebar({ type: "create", name: section.name, ...(parentId ? { parentId } : {}) }),
+        );
+        if (Result.isFailure(created) && parentId)
+          created = yield* Effect.result(port.mutateSidebar({ type: "create", name: section.name }));
         if (Result.isFailure(created)) {
           warnings.push(
             sourceText("error.import.transferSettingSkipped", {
@@ -1371,6 +1444,7 @@ export class InstanceTransferService {
         target = layout.sections.find((candidate) => !before.has(candidate.id));
       }
       if (!target) continue;
+      folderIds.set(section.name.toLowerCase(), target.id);
       for (const agentId of members) {
         const assigned = yield* Effect.result(port.mutateSidebar({ type: "assign", agentId, sectionId: target.id }));
         if (Result.isSuccess(assigned)) layout = assigned.success;
@@ -1724,6 +1798,7 @@ export class InstanceTransferService {
                   ...(routine.limitPolicy ? { limitPolicy: routine.limitPolicy } : {}),
                   ...(routine.missedPolicy ? { missedPolicy: routine.missedPolicy } : {}),
                   ...(routine.runIn ? { runIn: routine.runIn } : {}),
+                  ...(routine.checkScript ? { checkScript: routine.checkScript } : {}),
                 },
                 { recordConversationEvent: false },
               ),
@@ -1792,6 +1867,8 @@ export class InstanceTransferService {
               ...(source.busyMessageMode ? { busyMessageMode: source.busyMessageMode } : {}),
               ...(source.taskLimit === undefined ? {} : { taskLimit: source.taskLimit }),
               ...(isAvatarColor(source.chatColor) ? { chatColor: source.chatColor } : {}),
+              ...(isCodexLiveVoice(source.liveVoice) ? { liveVoice: source.liveVoice } : {}),
+              ...(isSpeechVoice(source.spokenVoice) ? { spokenVoice: source.spokenVoice } : {}),
             })
             .pipe(Effect.mapError(failure));
           yield* applyPreferences(
@@ -1947,6 +2024,25 @@ export function createRedaction() {
   };
 }
 
+function isListedMcpUrl(url: string, listed: readonly ListedMcpServer[]): boolean {
+  const address = withoutMcpAccountFragment(url);
+  return address !== "" && listed.some((server) => server.url === address);
+}
+
+function listedUrlOfOrigin(server: McpServerConfig, listed: readonly ListedMcpServer[]): string | null {
+  if (server.transport !== "http") return null;
+  return (
+    listed.find((entry) => {
+      if (entry.name !== server.name) return false;
+      try {
+        return new URL(entry.url).origin === server.url;
+      } catch {
+        return false;
+      }
+    })?.url ?? null
+  );
+}
+
 function named(name: string): (reason: string) => string {
   return (reason) => sourceText("error.import.transferSettingSkipped", { name, reason });
 }
@@ -2002,6 +2098,7 @@ function transferRoutine(routine: Routine | ChannelRoutine): TransferAgent["rout
     ...(routine.limitPolicy ? { limitPolicy: routine.limitPolicy } : {}),
     ...(routine.missedPolicy ? { missedPolicy: routine.missedPolicy } : {}),
     ...("runIn" in routine && routine.runIn ? { runIn: routine.runIn } : {}),
+    ...("checkScript" in routine && routine.checkScript ? { checkScript: routine.checkScript } : {}),
   };
 }
 
@@ -2156,8 +2253,18 @@ function decodeMemberPreferences(value: unknown): MemberPreferences<string> | nu
           : [],
       )
     : [];
-  const pins = Array.isArray(value.pins)
-    ? value.pins
+  return {
+    accountId: value.accountId,
+    server,
+    agents,
+    pins: decodeTransferPins(value.pins),
+    folderPins: decodeTransferPins(value.folderPins),
+  };
+}
+
+function decodeTransferPins(value: unknown): MemberPreferences<string>["pins"] {
+  return Array.isArray(value)
+    ? value
         .slice(0, SIDEBAR_PIN_LIMIT)
         .flatMap((entry): MemberPreferences<string>["pins"] =>
           isDynamicRecord(entry) && isOneOf(SIDEBAR_PIN_KINDS, entry.kind) && isAgentImportKey(entry.id)
@@ -2165,5 +2272,4 @@ function decodeMemberPreferences(value: unknown): MemberPreferences<string> | nu
             : [],
         )
     : [];
-  return { accountId: value.accountId, server, agents, pins };
 }

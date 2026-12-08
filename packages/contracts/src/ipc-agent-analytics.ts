@@ -50,6 +50,11 @@ export interface AnalyticsProviderDay {
 export function analyticsTokens(row: { processedTokens: number; cachedInput?: number | null }): number {
   return Math.max(0, row.processedTokens - (row.cachedInput ?? 0));
 }
+export function analyticsCacheHitRate(row: UsageTokens): number | null {
+  if (row.cachedInput === null || row.uncachedInput === null) return null;
+  const input = row.cachedInput + row.uncachedInput + (row.cacheCreation ?? 0);
+  return input > 0 ? row.cachedInput / input : null;
+}
 export interface AgentAnalytics {
   agentId: string;
   startDate: string;
@@ -83,8 +88,30 @@ export function analyticsDate(date: Date, timeZone: string): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+function isUsableTimeZone(timeZone: string | undefined): timeZone is string {
+  if (!timeZone) return false;
+  try {
+    dateFormatter(timeZone);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function utcOffsetTimeZone(now: Date): string {
+  const offsetMinutes = now.getTimezoneOffset();
+  if (offsetMinutes === 0 || offsetMinutes % 60 !== 0) return "UTC";
+  const zone = `Etc/GMT${offsetMinutes > 0 ? "+" : "-"}${Math.abs(offsetMinutes / 60)}`;
+  return isUsableTimeZone(zone) ? zone : "UTC";
+}
+
+function deviceTimeZone(now: Date): string {
+  const timeZone: string | undefined = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return isUsableTimeZone(timeZone) ? timeZone : utcOffsetTimeZone(now);
+}
+
 export function analyticsRange(agentId: string, days = 30, now = new Date()): AgentAnalyticsInput {
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timeZone = deviceTimeZone(now);
   const endDate = analyticsDate(now, timeZone);
   const start = new Date(`${endDate}T12:00:00Z`);
   start.setUTCDate(start.getUTCDate() - days + 1);

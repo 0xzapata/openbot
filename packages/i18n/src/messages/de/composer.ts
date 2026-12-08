@@ -8,6 +8,13 @@ export const messages = {
   "composer.feedbackFix.body":
     "Bericht #{number} wird korrigiert. Sende die Anfrage, oder brich ab, damit der Bericht bleibt, wie er ist.",
   "composer.feedbackFix.cancel": "Abbrechen",
+  "composer.browserTab.opened": "{name} hat {title} im Browser geöffnet.",
+  "composer.browserTab.openedMany": {
+    one: "{name} hat {count} Seite im Browser geöffnet.",
+    other: "{name} hat {count} Seiten im Browser geöffnet.",
+  },
+  "composer.browserTab.open": "Seite öffnen",
+  "composer.browserTab.hide": "Ausblenden",
   "composer.providerWait.offlineTitle": "Keine Internetverbindung",
   "composer.providerWait.offline": "{provider} kann erst antworten, wenn dieser Computer wieder online ist.",
   "composer.providerWait.silent": "{provider} hat seit {duration} nichts gesendet.",
@@ -28,6 +35,12 @@ export const messages = {
   "composer.imageInput.label": "Bilder für {model} einschalten",
   "composer.imageInput.pending": "Wird eingeschaltet…",
   "composer.imageInput.action": "Bilder einschalten",
+  "composer.imageModel.body":
+    "{model} erhält nur Text und sieht die angehängten Bilder nicht. {target} kann Bilder lesen.",
+  "composer.imageModel.bodyNoTarget":
+    "{model} erhält nur Text und sieht die angehängten Bilder nicht. Wähle ein Modell, das Bilder lesen kann.",
+  "composer.imageModel.pending": "Wird gewechselt…",
+  "composer.imageModel.action": "{target} nutzen",
   "composer.usageLimit.credits":
     "Du hast das Planlimit von {provider} erreicht. Deine Agenten nutzen jetzt dein Guthaben.",
   "composer.usageLimit.creditsResets":
@@ -67,6 +80,7 @@ export const messages = {
   "composer.voice.stop": "Sprachaufnahme stoppen",
   "composer.voice.cancel": "Sprachaufnahme abbrechen",
   "composer.voice.preparing": "Sprachmodell wird heruntergeladen",
+  "composer.voice.starting": "Sprachaufnahme wird gestartet",
   "composer.voice.requesting": "Mikrofonzugriff wird angefordert",
   "composer.voice.transcribing": "Sprachanweisung wird transkribiert",
   "composer.voice.start": "Anweisung per Sprache erstellen",
@@ -105,11 +119,17 @@ export const messages = {
   "composer.voice.recording": "Sprachaufnahme",
   "composer.voice.limitSoon": "Die Aufnahme endet in {seconds} Sekunden.",
   "composer.voice.limitReached":
-    "Die Aufnahme wurde beim Limit von 2 Minuten beendet. Das Gesagte steht in der Nachricht.",
+    "Die Aufnahme wurde beim Limit von 10 Minuten beendet. Das Gesagte steht in der Nachricht.",
+  "composer.voice.microphoneStopped": "Das Mikrofon hat aufgehört. Das bis dahin Gesagte steht in der Nachricht.",
+  "composer.voice.languageNotice":
+    "Das Diktat kennt 25 europäische Sprachen, zum Beispiel Englisch. Andere Sprachen brauchen ein größeres Modell ({size}), und der Text erscheint erst nach dem Stoppen.",
+  "composer.voice.languageNotice.action": "Ich spreche eine andere Sprache",
   "composer.send.saveQueued": "Nachricht in der Warteschlange speichern",
   "composer.send.voice": "Sprachnachricht senden",
   "composer.send.message": "Nachricht senden",
   "composer.send.answer": "Antwort senden",
+  "composer.send.nextQuestion": "Nächste Frage",
+  "composer.send.answers": "Antworten senden",
   "composer.send.stop": "Agenten stoppen",
   "composer.send.hint.enter": "Senden (Enter). Shift+Enter fügt eine neue Zeile ein.",
   "composer.send.hint.modEnterMac": "Senden (⌘Enter). Enter fügt eine neue Zeile ein.",
@@ -137,6 +157,14 @@ export const messages = {
   "composer.voice.prepareFailed": "Das Sprachmodell konnte nicht vorbereitet werden. Versuche es erneut.",
   "composer.voice.noSpeechRecorded": "Es wurde keine Sprache aufgenommen.",
   "composer.voice.noSpeechDetected": "Es wurde keine Sprache erkannt.",
+  "composer.voice.silentMicrophone": "Das Mikrofon „{microphone}“ hat keinen Ton gesendet.",
+  "composer.voice.silentMicrophoneUnnamed": "Das Mikrofon hat keinen Ton gesendet.",
+  "composer.voice.silentMicrophoneHelp.mac":
+    "Öffne Systemeinstellungen → Ton und wähle unter Eingang dein Mikrofon. Prüfe auch, ob das Mikrofon unter Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon erlaubt ist.",
+  "composer.voice.silentMicrophoneHelp.windows":
+    "Öffne Einstellungen → System → Sound und wähle unter Eingabe dein Mikrofon.",
+  "composer.voice.silentMicrophoneHelp.linux":
+    "Öffne die Toneinstellungen deines Computers und wähle dein Mikrofon als Eingabegerät.",
   "composer.voice.readFailed": "Die Antwort konnte nicht vorgelesen werden.",
   "composer.voice.languageUnsupported":
     "Die Antwort konnte nicht vorgelesen werden. Diese Sprache ist noch nicht verfügbar.",
@@ -151,9 +179,16 @@ export const messages = {
   "composer.fastMode.confirmDescription":
     "Claude antwortet schneller, aber jeder Token kostet mehr. Mit einem Claude-Abo nutzt der Schnellmodus immer Nutzungsguthaben, auch wenn dein Plan noch Nutzung übrig hat.",
   "composer.fastMode.confirm": "Einschalten",
+  "composer.unsavedKey.title": "Schlüssel zuerst speichern?",
+  "composer.unsavedKey.description":
+    "Du hast einen Schlüssel in das Formular eingegeben, ihn aber nicht gespeichert. Wenn du deine Nachricht jetzt sendest, schließt sich das Formular und der Schlüssel geht verloren.",
+  "composer.unsavedKey.save": "Speichern und senden",
+  "composer.unsavedKey.send": "Ohne Schlüssel senden",
   "composer.context.label": "Kontext zu {percent} voll",
   "composer.context.labelEstimated": "Kontext zu etwa {percent} voll",
   "composer.context.labelCompacting": "Kontext wird komprimiert",
+  "composer.context.labelUnknown": "Kontextgröße noch unbekannt",
+  "composer.context.unknown": "Die Kontextgröße erscheint nach der nächsten Antwort.",
   "composer.context.title": "Kontext",
   "composer.context.percent": "{percent} voll",
   "composer.context.tokens": "{used} von {total} Tokens",

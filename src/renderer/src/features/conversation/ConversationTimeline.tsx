@@ -1,6 +1,12 @@
 import type { AgentProviderId } from "@openbot/contracts/agent-providers";
 import { chatVisualReply } from "@openbot/contracts/chat-visual";
-import type { AgentApproval, ConversationMessageSender, MessageReaction } from "@openbot/contracts/ipc";
+import {
+  type AgentApproval,
+  type ConversationMessageSender,
+  LOCAL_SERVER_ID,
+  type MessageReaction,
+} from "@openbot/contracts/ipc";
+import { speechTextFromMarkdown } from "@openbot/contracts/speech-text";
 import { FEEDBACK_WITHDRAW_CAPABILITY } from "@openbot/contracts/team-protocol/feedback-withdraw-v1";
 import type { ConversationUiBlock } from "@openbot/contracts/ui-blocks";
 import { feedbackApproval } from "@openbot/team-client/feedback-approval";
@@ -26,7 +32,7 @@ import { ChatSearch } from "@openbot/ui/features/conversation/ChatSearch";
 import { ContextCompactionMarker, type ContextCompactionView } from "@openbot/ui/features/conversation/ContextUsage";
 import { dayMarkerLabel } from "@openbot/ui/features/conversation/chat-day-markers";
 import { CHAT_TIME_GAP_MS, continuesSenderRun } from "@openbot/ui/features/conversation/chat-grouping";
-import { markdownPlainText } from "@openbot/ui/features/conversation/MarkdownMessageText";
+import { type MessageImageFile, markdownPlainText } from "@openbot/ui/features/conversation/MarkdownMessageText";
 import { ReplyReturnButton, ScrollToLatestButton } from "@openbot/ui/features/conversation/MessageNavigation";
 import {
   DeleteMessageDialog,
@@ -44,21 +50,25 @@ import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread
 import { UnreadMessagesBanner, UnreadMessagesDivider } from "@openbot/ui/features/conversation/UnreadMessages";
 import { VoicePlayer } from "@openbot/ui/features/conversation/VoicePlayer";
 import { teamMemberName } from "@openbot/ui/features/team/TeamPersonAvatar";
+import { NearPaymentRecordCard } from "@openbot/ui/features/vault/NearPaymentRecordCard";
 import { useText } from "@openbot/ui/text";
+import { Portal } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Loading, onSettled, Show, untrack } from "solid-js";
 import { useShowAgentSteps } from "../../agent-steps-preference";
 import { planItems, planTitle, replacedPlanIds } from "../../app-message-projection";
 import { useChatBubbleStyle } from "../../chat-bubble-style-preference";
 import { useCompactMessageActions } from "../../compact-message-actions-preference";
+import { useRemoteChatContent } from "../servers/remote-chat-content";
 import {
   remoteRoutineRecovery,
   serverRoleCanAdminister,
   serverSupportsCapability,
 } from "../servers/server-capabilities";
-import { speechModelReady } from "../speech/speech-model";
+import { speechModelMissing, speechModelReady } from "../speech/speech-model";
 import { recordingGone, speechReading, spokenReply } from "../speech/speech-playback";
 import {
   recordingWaveform,
+  reportSpeechVoiceMissing,
   seekRecording,
   seekSpokenReply,
   toggleReadAloud,
@@ -68,10 +78,17 @@ import {
 import { cycleSpeechSpeed, speechSpeed } from "../speech/speech-speed";
 import { groupedMessageIds } from "./agent-message-timeline";
 import { ChatVisualReply, shownVisualReply } from "./ChatVisualReply";
+import { ConversationBrowserLocation } from "./ConversationBrowserLocation";
 import { ConversationBrowserTakeover } from "./ConversationBrowserTakeover";
 import { ConversationQuestionPrompt } from "./ConversationQuestionPrompt";
 import { chatSearchCanOpen, chatSearchOpensMessage } from "./chat-search";
-import { ApprovalCard, preloadConversationCards, QuestionPromptBubble, UiBlockPrompt } from "./conversation-cards";
+import {
+  ApprovalCard,
+  NearPaymentCard,
+  preloadConversationCards,
+  QuestionPromptBubble,
+  UiBlockPrompt,
+} from "./conversation-cards";
 import { useConversationController } from "./conversation-controller-context";
 import { conversationPort } from "./conversation-port";
 import { isIncomingAgentMessage } from "./conversation-read-state";
@@ -80,7 +97,8 @@ import { useConversationViewScope } from "./conversation-scope";
 import { MarketplaceSuggestionChatCard, marketplaceSuggestionKnown } from "./MarketplaceSuggestionChatCard";
 import { McpSignInChatCard } from "./McpSignInChatCard";
 import { useMessageBackdropAction, watchAgentBackdrops } from "./message-backdrop";
-import { createMessageImageFiles } from "./message-image-files";
+import { createMessageImageFiles, decodedPath } from "./message-image-files";
+import { nearWalletApi, useNearPaymentApproval } from "./near-payment-approval";
 import { RoutineChatCard } from "./RoutineChatCard";
 import { createChatWebhookRoutines, RoutineWebhookChatCard } from "./RoutineWebhookChatCard";
 import { createRoutineRunFailures, type RoutineRunFailureSource } from "./routine-run-failures";
@@ -102,6 +120,11 @@ function frozenUiBlock(message: AgentMessage | undefined): ConversationUiBlock |
   return block && block.state.status !== "pending" ? block : undefined;
 }
 
+function linkedFileName(path: string): string {
+  const name = decodedPath(path.replace(/#.*$/u, "")).split(/[/\\]/u).pop() ?? "";
+  return name.replace(/:\d+(?::\d+)?$/u, "");
+}
+
 function rowDrawsTime(message: AgentMessage): boolean {
   return (
     !markerOnlyMessage(message) &&
@@ -109,6 +132,7 @@ function rowDrawsTime(message: AgentMessage): boolean {
     message.kind !== "plan" &&
     message.kind !== "subagents" &&
     message.kind !== "memory-changes" &&
+    message.kind !== "near-payment" &&
     message.kind !== "thinking" &&
     chatVisualReply(message) === null
   );
@@ -136,6 +160,7 @@ export function ConversationTimeline() {
     agentActivitySpaceReserved,
     attachmentAction,
     attachmentDownloads,
+    imageCopies,
     channel,
     chatSearchMatches,
     chatSearchOpen,
@@ -168,6 +193,7 @@ export function ConversationTimeline() {
     toggleAgentMessage,
     updateAnswers,
     timelineIndexById,
+    keepPageDrawn,
     unreadBoundaryMessageId,
     moveChatSearch,
     openExternalMessageUrl,
@@ -180,14 +206,17 @@ export function ConversationTimeline() {
     openQuote,
     openTaggedReference,
     pendingSendFor,
+    pendingSendsHeldByFailed,
     presentedQueueDeliveries,
     providerUpdateRequired,
     previewAttachment,
+    openAttachedCopy,
     props,
     mcpServers,
     sendCardMessage,
     saveSkillSuggestion,
     reactToMessage,
+    withPendingReaction,
     renderedAgentActivity,
     activeStepActivity,
     activeTurnOutputShown,
@@ -206,6 +235,7 @@ export function ConversationTimeline() {
     setOpenReactionMessageId,
     setRequiredInteractionElement,
     registerPromptComposerAnswer,
+    keepUnsavedKey,
     showScrollToLatest,
     unreadDividerVisible,
     updateScrollFade,
@@ -222,9 +252,15 @@ export function ConversationTimeline() {
     toggleSubagentPanel,
     sideThreadOpen,
     messagePins,
+    requestsInboxBody,
   } = useConversationViewScope();
+  const [inlineRequestsMount, setInlineRequestsMount] = createSignal<HTMLDivElement>();
+  const requestsMount = () => requestsInboxBody() ?? inlineRequestsMount();
+  const ChannelMessageStatus = channel?.MessageStatus;
   const { t, format } = useText();
   const controller = useConversationController();
+  const remoteChatContent = useRemoteChatContent();
+  const remoteContentShown = () => remoteChatContent.enabled(props.server?.id ?? LOCAL_SERVER_ID);
   const waitingProviderName = () => {
     const waiting = providerSilentMinutes() !== null || providerOffline();
     return waiting ? agentProviderName() : undefined;
@@ -232,7 +268,14 @@ export function ConversationTimeline() {
   const readAloudAction = (message: AgentMessage) => {
     const agentId = props.agent?.id;
     if (props.runtime || !agentId || message.author !== "agent" || message.streaming || !message.body.trim()) return;
-    if (!speechModelReady()) return;
+    const ready = speechModelReady();
+    if (!ready && !speechModelMissing()) return;
+    if (!speechTextFromMarkdown(message.body)) return;
+    if (!ready)
+      return {
+        reading: false,
+        onToggle: () => reportSpeechVoiceMissing(props.appSettingOpener?.("voice.read-replies")),
+      };
     return {
       reading: speechReading()?.messageId === message.id,
       onToggle: () =>
@@ -311,7 +354,7 @@ export function ConversationTimeline() {
       };
     }
     const agentId = props.agent?.id;
-    if (!agentId || !spokenReplyIds().has(message.id) || !readAloudAction(message)) return;
+    if (!agentId || !spokenReplyIds().has(message.id) || !speechModelReady() || !readAloudAction(message)) return;
     const summary = spokenReply(message.id);
     return {
       kind: "reply" as const,
@@ -350,6 +393,9 @@ export function ConversationTimeline() {
     () => props.isOwnSender,
   );
   const messageImageFiles = props.runtime ? undefined : createMessageImageFiles(runtime.agent);
+  const { payment: nearPayment, wallet: nearWallet } = useNearPaymentApproval(() =>
+    nearWalletApi(props.server, props.runtime),
+  );
   const withdrawFeedback = createMemo(() => {
     const agentId = props.agent?.id;
     const server = props.server;
@@ -387,6 +433,37 @@ export function ConversationTimeline() {
     if (props.messages.length !== held.rows || props.activeTurnId !== held.turnId) return undefined;
     return held.approval;
   });
+  const [answeredApproval, setAnsweredApproval] = createSignal<AgentApproval | null>(null);
+  const holdAnswered = (approval: AgentApproval) => (held: boolean) => {
+    if (held) setAnsweredApproval(approval);
+    else if (untrack(answeredApproval) === approval) setAnsweredApproval(null);
+  };
+  createEffect(
+    () => `${props.server?.id ?? ""}/${props.agent?.id ?? ""}`,
+    () => {
+      setAnsweredApproval(null);
+    },
+  );
+  const heldNearPayment = (approval: AgentApproval) => {
+    let last: ReturnType<typeof nearPayment>;
+    return () => {
+      const found = nearPayment(approval);
+      if (found) last = found;
+      return found ?? (answeredApproval() === approval ? last : undefined);
+    };
+  };
+  const approvalCard = (approval: AgentApproval) => (
+    <ApprovalCard
+      approval={approval}
+      agentName={interactionAgentName()}
+      sending={heldFeedback() !== undefined}
+      onApprove={() => approve(approval)}
+      onReject={() => props.onRespondToApproval("decline")}
+      onAlwaysAllow={props.onAlwaysAllowApproval}
+      media={props.mediaApproval}
+      onHold={holdAnswered(approval)}
+    />
+  );
   async function approve(approval: AgentApproval) {
     if (feedbackApproval(approval)) {
       setSendingFeedback({ approval, rows: props.messages.length, turnId: props.activeTurnId });
@@ -481,6 +558,7 @@ export function ConversationTimeline() {
               onOpenQuote={openQuote}
               onOpenTag={openTaggedReference}
               macWindowControls={props.platform === "darwin"}
+              remoteContent={remoteContentShown()}
             />
           )}
         </Show>
@@ -489,6 +567,7 @@ export function ConversationTimeline() {
             <ChatMessageRow
               message={answer}
               author={ownAgentAuthor()}
+              showAuthor
               showTime
               agents={props.agents}
               onSelectAgent={props.onSelectAgent}
@@ -499,6 +578,7 @@ export function ConversationTimeline() {
               onOpenQuote={openQuote}
               onOpenTag={openTaggedReference}
               macWindowControls={props.platform === "darwin"}
+              remoteContent={remoteContentShown()}
             />
           )}
         </For>
@@ -621,6 +701,17 @@ export function ConversationTimeline() {
       ? (provider: AgentProviderId) => void signIn(provider)
       : undefined;
   };
+  const keepWorkingAction = (message: AgentMessage | undefined) => {
+    const marker = message?.actionMarker;
+    return !channel &&
+      !props.activeTurnId &&
+      marker?.kind === "plan-continuation" &&
+      marker.stopped &&
+      props.messages.at(-1)?.id === message?.id &&
+      timelineMessages().at(-1)?.id === message?.id
+      ? () => void sendCardMessage(t("chat.marker.keepWorkingMessage"))
+      : undefined;
+  };
   const serverInstallCard = (marker: ChatActionMarkerModel) => {
     const watch = props.serverInstall;
     return marker.kind === "server-install" && watch ? { marker, watch } : undefined;
@@ -660,6 +751,39 @@ export function ConversationTimeline() {
   });
   const showAgentSteps = useShowAgentSteps();
   const compactActions = useCompactMessageActions();
+  const rowDayMarker = (current: AgentMessage, previous: AgentMessage | undefined) => {
+    if (current.createdAt)
+      return dayMarkerLabel(previous?.createdAt, current.createdAt, {
+        t,
+        format,
+        ...(channel || !compactActions() ? {} : { gapMs: CHAT_TIME_GAP_MS }),
+      });
+    return previous === undefined ? (current.time ?? t("chat.day.now")) : null;
+  };
+  const rowContinuesRun = (current: AgentMessage, previous: AgentMessage | undefined, startsDay: boolean) => {
+    if (current.id === unreadBoundaryMessageId() || current.actionMarker) return false;
+    return continuesSenderRun(previous && senderRunRow(previous), senderRunRow(current), {
+      previousDrawsTime: previous !== undefined && rowDrawsTime(previous),
+      startsDay,
+    });
+  };
+  const nextRowGroupedEntry = (current: AgentMessage, next: AgentMessage): "agent" | "user" | undefined => {
+    if (next.actionMarker || next.questionPrompt || next.id === compactionBefore()) return undefined;
+    if (
+      next.kind === "plan" ||
+      next.kind === "subagents" ||
+      next.kind === "memory-changes" ||
+      next.kind === "near-payment" ||
+      next.kind === "thinking" ||
+      shownVisualReply(next, runtime.visualPage)
+    )
+      return undefined;
+    if (!rowContinuesRun(next, current, rowDayMarker(next, current) !== null)) return undefined;
+    const agentEntry = next.author !== "you";
+    const stepsInRow = agentEntry && (Boolean(channel) || !showAgentSteps());
+    if (!stepsInRow && turnSteps.stepsAbove(next.id)) return undefined;
+    return agentEntry ? "agent" : "user";
+  };
   const bubbleStyle = useChatBubbleStyle();
   const turnTrace = useTurnTrace({ turnSteps, agentName: () => props.agent?.name, agents: () => props.agents });
   const traceAbove = (messageId: string | undefined, agentName?: string): AgentStepsTrace => ({
@@ -795,6 +919,11 @@ export function ConversationTimeline() {
         >
           <ReplyReturnButton onBack={() => void replyJump.returnToReply()} onStay={replyJump.stayHere} />
         </Show>
+        <Show when={!props.loaded && channel?.loading?.()}>
+          <div class="conversation-history-status" role="status">
+            {t("conversation.direct.loading")}
+          </div>
+        </Show>
         <Show when={props.loaded}>
           <Show when={props.loadingOlder || props.olderError}>
             <div class="conversation-history-status" role={props.olderError ? "alert" : "status"}>
@@ -831,7 +960,8 @@ export function ConversationTimeline() {
                 const index = createMemo(() => timelineIndexById().get(virtualRow.key));
                 const message = createMemo(() => {
                   const current = index();
-                  return current === undefined ? undefined : timelineMessages()[current];
+                  const row = current === undefined ? undefined : timelineMessages()[current];
+                  return row ? withPendingReaction(row) : undefined;
                 });
                 const previousMessage = () => {
                   const current = index();
@@ -847,25 +977,17 @@ export function ConversationTimeline() {
                     : arrives;
                 const dayMarker = createMemo(() => {
                   const current = message();
-                  if (!current) return null;
-                  const previous = previousMessage();
-                  if (current.createdAt)
-                    return dayMarkerLabel(previous?.createdAt, current.createdAt, {
-                      t,
-                      format,
-                      ...(channel || !compactActions() ? {} : { gapMs: CHAT_TIME_GAP_MS }),
-                    });
-                  return previous === undefined ? (current.time ?? t("chat.day.now")) : null;
+                  return current ? rowDayMarker(current, previousMessage()) : null;
                 });
                 const continuesRun = createMemo(() => {
                   const current = message();
-                  if (!current) return false;
-                  if (current.id === unreadBoundaryMessageId() || current.actionMarker) return false;
-                  const previous = previousMessage();
-                  return continuesSenderRun(previous && senderRunRow(previous), senderRunRow(current), {
-                    previousDrawsTime: previous !== undefined && rowDrawsTime(previous),
-                    startsDay: dayMarker() !== null,
-                  });
+                  return current ? rowContinuesRun(current, previousMessage(), dayMarker() !== null) : false;
+                });
+                const nextGroupedEntry = createMemo(() => {
+                  const current = message();
+                  const currentIndex = index();
+                  const next = currentIndex === undefined ? undefined : timelineMessages()[currentIndex + 1];
+                  return current && next ? nextRowGroupedEntry(current, next) : undefined;
                 });
                 const author = createMemo((): ChatMessageAuthor => {
                   const current = message();
@@ -909,25 +1031,46 @@ export function ConversationTimeline() {
                   const current = message();
                   return current?.author === "agent" ? current.senderAgentId : undefined;
                 };
-                const turnAttachment = (path: string) => {
+                const turnAttachmentsNamed = (path: string) => {
                   const turnId = message()?.turnId;
-                  if (!turnId || /[/\\]/u.test(path)) return undefined;
-                  const matches = timelineMessages()
+                  if (!turnId || /[/\\]/u.test(path)) return [];
+                  return timelineMessages()
                     .filter((candidate) => candidate.turnId === turnId)
                     .flatMap((candidate) => candidate.attachments ?? [])
                     .filter((attachment) => attachment.name === path);
-                  return matches.length === 1 ? matches[0] : undefined;
+                };
+                const linkedAttachment = (path: string) => {
+                  const matches = new Map(
+                    turnAttachmentsNamed(linkedFileName(path)).map(
+                      (attachment) => [attachment.id, attachment] as const,
+                    ),
+                  );
+                  return matches.size === 1 ? matches.values().next().value : undefined;
+                };
+                const attachedCopy = (path: string) => {
+                  const attachment = linkedAttachment(path);
+                  return attachment ? () => openAttachedCopy(attachment, "tab") : undefined;
                 };
                 const imageScope = () => ({
                   serverId: props.server?.id ?? "local",
                   messageId: message()?.id ?? initialMessage.id,
                   agentId: workspaceAgentId(),
                 });
-                const writtenFile = (asWritten: string | undefined) => {
+                const loadImageFile = (file: MessageImageFile) =>
+                  turnAttachmentsNamed(decodedPath(file.path)).length > 0
+                    ? Promise.resolve(null)
+                    : (messageImageFiles?.load(file, imageScope()) ?? Promise.resolve(null));
+                const writtenFile = (asWritten: string | undefined, path: string) => {
                   const agentId = workspaceAgentId();
-                  return asWritten && agentId
-                    ? () => openWorkspaceFile(asWritten, undefined, agentId, "tab", turnAttachment(asWritten))
-                    : undefined;
+                  if (!asWritten || !agentId) return undefined;
+                  return () =>
+                    openWorkspaceFile(
+                      asWritten,
+                      undefined,
+                      agentId,
+                      "tab",
+                      linkedAttachment(asWritten) ?? linkedAttachment(path),
+                    );
                 };
                 const hostless = createMemo(() => message()?.id.startsWith(PENDING_SEND_ID_PREFIX) === true);
                 const turnStep = createMemo(() => message()?.itemType === "commentary");
@@ -1040,6 +1183,7 @@ export function ConversationTimeline() {
                                                             instructions={changeMarkerActions.instructions}
                                                             onOpenInstructions={changeMarkerActions.onOpenInstructions}
                                                             onSignInProvider={signInAction(message())}
+                                                            onKeepWorking={keepWorkingAction(message())}
                                                           />
                                                         }
                                                       >
@@ -1116,6 +1260,11 @@ export function ConversationTimeline() {
                                     {(suggestion) => (
                                       <SkillSuggestionChatCard
                                         messageId={message()?.id ?? initialMessage.id}
+                                        pressKey={{
+                                          serverId: props.server?.id ?? "local",
+                                          agentId: props.agent?.id ?? "",
+                                          messageId: message()?.id ?? initialMessage.id,
+                                        }}
                                         suggestion={suggestion()}
                                         outcome={skillSuggestionOutcome(
                                           timelineMessages(),
@@ -1266,6 +1415,56 @@ export function ConversationTimeline() {
                     </div>
                   );
                 }
+                if (untrack(() => initialMessage.kind === "near-payment")) {
+                  const nearPayment = () => message()?.nearPayment ?? initialMessage.nearPayment;
+                  return (
+                    <div
+                      data-index={virtualRow.index}
+                      ref={messageVirtualizer.measureElement}
+                      class="virtual-chat-row"
+                      style={{
+                        transform: messageVirtualizer.isVirtualized()
+                          ? `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`
+                          : "none",
+                      }}
+                    >
+                      <Show when={message()?.id === compactionBefore()}>
+                        <CompactionMarker />
+                      </Show>
+                      <Show when={dayMarker()}>
+                        {(label) => (
+                          <div class="time-marker">
+                            <span>{label()}</span>
+                          </div>
+                        )}
+                      </Show>
+                      <Show when={message()?.id === unreadBoundaryMessageId()}>
+                        <UnreadMessagesDivider
+                          animateIn={unreadDividerArrives}
+                          elementRef={(element) => {
+                            setUnreadMessagesDividerElement(element);
+                            scheduleUnreadDividerVisibilityUpdate();
+                          }}
+                        />
+                      </Show>
+                      <ChatRowBoundary>
+                        <article
+                          data-chat-search-message={message()?.id}
+                          class={{ "message-entry-animated": animateEntrance }}
+                        >
+                          <Show when={nearPayment()}>
+                            {(current) => (
+                              <NearPaymentRecordCard
+                                payment={current()}
+                                onOpenLink={(url) => void openExternalMessageUrl(url)}
+                              />
+                            )}
+                          </Show>
+                        </article>
+                      </ChatRowBoundary>
+                    </div>
+                  );
+                }
                 if (untrack(() => initialMessage.kind === "memory-changes" || initialMessage.kind === "thinking")) {
                   return (
                     <div
@@ -1344,6 +1543,7 @@ export function ConversationTimeline() {
                             initial={initialVisual}
                             onMessage={addPageText}
                             onContext={(text) => setPageContext(message() ?? initialMessage, text)}
+                            onUse={() => keepPageDrawn((message() ?? initialMessage).id)}
                             onQuote={quoteSelection}
                           />
                         </article>
@@ -1396,7 +1596,7 @@ export function ConversationTimeline() {
                   </Show>
                 );
                 const messageReadAloud = () =>
-                  spokenReplyIds().has((message() ?? initialMessage).id)
+                  spokenReplyIds().has((message() ?? initialMessage).id) && speechModelReady()
                     ? undefined
                     : readAloudAction(message() ?? initialMessage);
                 const menuItems = (): MessageMenuItemsProps => ({
@@ -1422,6 +1622,7 @@ export function ConversationTimeline() {
                   <div
                     data-index={virtualRow.index}
                     data-grouped={groupedWithMarker() ? "marker" : continuesRun() ? "sender" : undefined}
+                    data-next-grouped={nextGroupedEntry()}
                     ref={messageVirtualizer.measureElement}
                     class="virtual-chat-row"
                     style={{
@@ -1472,6 +1673,7 @@ export function ConversationTimeline() {
                             showTime={!continuesRun()}
                             actionRow={!turnStep()}
                             actionTime={rowActionTime()}
+                            pinned={pinAction(message() ?? initialMessage)?.pinned}
                             steps={stepsInRow() ? stepsDisclosure() : undefined}
                             actionsBeside={actionsBeside()}
                             animate={animateEntrance}
@@ -1493,7 +1695,9 @@ export function ConversationTimeline() {
                             onOpenLink={(url) => void openExternalMessageUrl(url)}
                             onPreview={(attachment) => void previewAttachment(attachment)}
                             onAttachmentAction={attachmentAction}
-                            onOpenSharedFile={(path, asWritten) => openSharedFile(path, "tab", writtenFile(asWritten))}
+                            onOpenSharedFile={(path, asWritten) =>
+                              openSharedFile(path, "tab", writtenFile(asWritten, path) ?? attachedCopy(path))
+                            }
                             onOpenWorkspaceFile={
                               workspaceAgentId()
                                 ? (path, asWritten) =>
@@ -1502,8 +1706,8 @@ export function ConversationTimeline() {
                                       undefined,
                                       workspaceAgentId(),
                                       "tab",
-                                      turnAttachment(path),
-                                      writtenFile(asWritten),
+                                      linkedAttachment(path),
+                                      writtenFile(asWritten, path),
                                     )
                                 : undefined
                             }
@@ -1511,9 +1715,11 @@ export function ConversationTimeline() {
                             onOpenTag={openTaggedReference}
                             onDownload={(attachment) => attachmentAction(attachment, "download")}
                             mediaSource={runtime.attachmentMedia}
+                            imageCopies={imageCopies()}
                             downloads={attachmentDownloads}
                             macWindowControls={props.platform === "darwin"}
-                            loadImageFile={messageImageFiles && ((file) => messageImageFiles.load(file, imageScope()))}
+                            remoteContent={remoteContentShown()}
+                            loadImageFile={messageImageFiles && loadImageFile}
                             onDownloadImageFile={
                               messageImageFiles &&
                               ((file) =>
@@ -1524,10 +1730,16 @@ export function ConversationTimeline() {
                             }
                             actions={
                               <>
+                                <Show when={ChannelMessageStatus ? message()?.id : undefined} keyed>
+                                  {(messageId) =>
+                                    ChannelMessageStatus && <ChannelMessageStatus messageId={messageId} />
+                                  }
+                                </Show>
                                 <Show when={pending()}>
                                   <PendingSendStatus
                                     state={pendingState()}
                                     updateRequired={Boolean(providerUpdateRequired())}
+                                    heldByFailed={pendingSendsHeldByFailed()}
                                     error={pendingSend()?.error ?? null}
                                     errorReference={pendingSend()?.errorReference ?? null}
                                     retrySafe={pendingRetrySafe()}
@@ -1649,43 +1861,70 @@ export function ConversationTimeline() {
             <Show when={!compactionBefore()}>
               <CompactionMarker />
             </Show>
-            <Show when={!sideThreadOpen()}>
-              <div class={{ "question-prompt-with-author": Boolean(channel) }}>
-                <ConversationQuestionPrompt
-                  elementRef={setRequiredInteractionElement}
-                  registerComposerAnswer={registerPromptComposerAnswer}
-                />
-              </div>
-            </Show>
-            <Show keyed when={props.approval ?? heldFeedback()}>
-              {(approval) => (
-                <Loading>
-                  <ApprovalCard
-                    approval={approval}
-                    agentName={interactionAgentName()}
-                    sending={heldFeedback() !== undefined}
-                    onApprove={() => approve(approval)}
-                    onReject={() => props.onRespondToApproval("decline")}
-                    onAlwaysAllow={props.onAlwaysAllowApproval}
-                  />
-                </Loading>
+            <div class="conversation-live-requests" ref={setInlineRequestsMount} />
+            <Show when={requestsMount()}>
+              {(mount) => (
+                <Portal mount={mount()}>
+                  <div class="requests-inbox-item">
+                    <Show when={!sideThreadOpen()}>
+                      <ConversationQuestionPrompt
+                        elementRef={setRequiredInteractionElement}
+                        registerComposerAnswer={registerPromptComposerAnswer}
+                        onUnsavedKeyChange={keepUnsavedKey}
+                      />
+                    </Show>
+                  </div>
+                  <div class="requests-inbox-item">
+                    <Show keyed when={props.approval ?? heldFeedback() ?? answeredApproval()}>
+                      {(approval) => {
+                        const payment = heldNearPayment(approval);
+                        return (
+                          <Loading>
+                            <Show when={payment()} fallback={approvalCard(approval)}>
+                              {(pending) => (
+                                <NearPaymentCard
+                                  payment={pending()}
+                                  status={nearWallet.state.status}
+                                  actions={nearWallet.actions}
+                                  onApprove={() => approve(approval)}
+                                  onReject={() => props.onRespondToApproval("decline")}
+                                  onHold={holdAnswered(approval)}
+                                />
+                              )}
+                            </Show>
+                          </Loading>
+                        );
+                      }}
+                    </Show>
+                  </div>
+                  <div class="requests-inbox-item">
+                    <Show when={props.usageLimitAsk}>
+                      {(ask) => (
+                        <UsageLimitAskCard
+                          provider={ask().provider}
+                          model={ask().model}
+                          agentName={ask().agentName}
+                          resetsAt={ask().resetsAt}
+                          options={ask().options}
+                          workspaceOnlyNote={ask().workspaceOnlyNote}
+                          onSend={ask().onSend}
+                          onWait={ask().onWait}
+                        />
+                      )}
+                    </Show>
+                  </div>
+                  <div class="requests-inbox-item">
+                    <Show when={!sideThreadOpen()}>
+                      <ConversationBrowserTakeover />
+                    </Show>
+                  </div>
+                  <div class="requests-inbox-item">
+                    <Show when={!sideThreadOpen()}>
+                      <ConversationBrowserLocation />
+                    </Show>
+                  </div>
+                </Portal>
               )}
-            </Show>
-            <Show when={props.usageLimitAsk}>
-              {(ask) => (
-                <UsageLimitAskCard
-                  provider={ask().provider}
-                  model={ask().model}
-                  agentName={ask().agentName}
-                  resetsAt={ask().resetsAt}
-                  options={ask().options}
-                  onSend={ask().onSend}
-                  onWait={ask().onWait}
-                />
-              )}
-            </Show>
-            <Show when={!sideThreadOpen()}>
-              <ConversationBrowserTakeover />
             </Show>
             <div
               class="agent-activity-slot"
@@ -1735,6 +1974,8 @@ export function ConversationTimeline() {
                       plain={plainActivity()}
                       outputShown={activeTurnOutputShown()}
                       activity={activeStepActivity()}
+                      retry={props.activityRetry}
+                      providerName={agentProviderName()}
                     />
                   )}
                 </Show>

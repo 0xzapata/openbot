@@ -12,6 +12,8 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.remoteDesktop.appUpdate": "Update the app to control a computer.",
   "mobile.server.remoteDesktop.streamNotReady": "The computer did not send its screen. Try again.",
   "mobile.server.remoteDesktop.failed": "Could not control the computer.",
+  "mobile.server.remoteDesktop.networkBlocked":
+    "The network blocked the connection to the computer's screen. Connect the phone to the same Wi-Fi as the computer, or try again on another network.",
   "mobile.server.remoteDesktop.paused": "Remote control stopped when you left the app.",
   "mobile.server.remoteDesktop.reconnect": "Reconnect",
   "mobile.server.remoteDesktop.keyboard": "Keyboard",
@@ -110,6 +112,11 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.drawer.leaveFailed": "Could not leave {name}",
   "mobile.server.drawer.removeFailed": "Could not remove {name}",
   "mobile.server.drawer.deleteFailed": "Could not delete {name}",
+  "mobile.server.drawer.hide": "Hide server",
+  "mobile.server.drawer.show": "Show server",
+  "mobile.server.drawer.hiddenServers": "Hidden servers",
+  "mobile.server.drawer.hideFailed": "Could not hide {name}",
+  "mobile.server.drawer.showFailed": "Could not show {name}",
   "mobile.server.drawer.actionFailed": "OpenBot could not complete this action. Try again.",
   "mobile.server.drawer.moveUp": "Move up",
   "mobile.server.drawer.moveDown": "Move down",
@@ -131,6 +138,11 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.drawer.join": "Join a server",
   "mobile.server.drawer.add": "Add a server",
   "mobile.server.drawer.settings": "Settings",
+  "mobile.server.drawer.credits.yours": "{amount} yours",
+  "mobile.server.drawer.credits.server": "{amount} on this server",
+  "mobile.server.drawer.credits.label": "Credits: {personal} yours, {server} on {name}",
+  "mobile.server.drawer.credits.labelPersonal": "Credits: {personal} yours",
+  "mobile.server.drawer.credits.hint": "Opens your credits and the credits of your servers",
   "mobile.server.drawer.close": "Close server drawer",
   "mobile.server.invite.noExpiry": "{role} · No expiry",
   "mobile.server.invite.expires": "{role} · Expires {date}",
@@ -199,15 +211,8 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.hosted.intro.title": "Your agents, always on",
   "mobile.server.hosted.intro.description":
     "A cloud server runs your agents and routines when your computer is off. OpenBot sets it up and keeps it running.",
-  "mobile.server.hosted.planFacts": "{members} · {storage} · {sites} · {speed}",
-  "mobile.server.hosted.computer.title": "On your computer",
-  "mobile.server.hosted.computer.add": "Add a cloud server",
-  "mobile.server.hosted.computer.addHint": "In OpenBot, open Settings → Hosted servers and select Add server.",
-  "mobile.server.hosted.computer.change": "Change a plan",
-  "mobile.server.hosted.computer.changeHint": "In OpenBot, open Settings → Billing.",
+  "mobile.server.hosted.computerHint": "To get a cloud server or change a plan, use OpenBot on your computer.",
   "mobile.server.hosted.yourServers": "Your servers",
-  "mobile.server.hosted.plans": "Plans",
-  "mobile.server.hosted.currentPlan": "Your plan",
   "mobile.server.hosted.soldOut": "Sold out",
   "mobile.server.hosted.serverPlan": "{plan} · {interval}",
   "mobile.server.hosted.serverPlanEnds": "{plan} · {interval} · Ends on {date}",
@@ -215,6 +220,7 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.hosted.state.payment": "Waiting for payment",
   "mobile.server.hosted.state.setup": "Setting up",
   "mobile.server.hosted.state.restoring": "Restoring data",
+  "mobile.server.hosted.state.moving": "Moving",
   "mobile.server.hosted.state.starting": "Starting",
   "mobile.server.hosted.state.running": "Running",
   "mobile.server.hosted.state.stopped": "Stopped",
@@ -325,6 +331,7 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.threads.hold.serverBusy": "Waiting. The host runs as many turns as its memory allows.",
   "mobile.server.threads.hold.agentBusy": "Waiting for other work of this agent to finish.",
   "mobile.server.threads.hold.oneTurn": "Waiting. The provider of this agent runs one turn at a time.",
+  "mobile.server.threads.hold.signIn": "Waiting. The provider of this agent needs sign-in.",
   "mobile.server.threads.offline": "Connect to this server to see its threads.",
   "mobile.server.threads.loading": "Loading threads…",
   "mobile.server.threads.loadFailed": "Could not load the threads of some agents.",
@@ -364,6 +371,8 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.settings.removeBody":
     "This removes the server from the account service for all members. Files and chats on its computer stay. To use it again, register it from that computer.",
   "mobile.server.settings.remove": "Remove server",
+  "mobile.server.settings.hide": "Hide server",
+  "mobile.server.settings.show": "Show server",
   "mobile.server.settings.deleteTitle": "Delete {name}?",
   "mobile.server.settings.deleteBody":
     "OpenBot stops the server on its computer and moves its agents, chats and files to the Trash of that computer. The server leaves the server list on all your devices.",
@@ -427,8 +436,10 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.route.invite": "Invite people",
   "mobile.server.route.member": "Member",
   "mobile.server.route.timezone": "Timezone",
+  "mobile.server.route.signalHome": "Signal server",
   "mobile.server.route.personality": "Agent personality",
   "mobile.server.route.agents": "Agents",
+  "mobile.server.route.voiceModel": "Speech recognition",
   "mobile.server.settings.storage": "Storage",
   "mobile.server.route.storage": "Storage",
   "mobile.server.route.storageFiles": "All files",
@@ -551,6 +562,42 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.settings.timezoneSaveFailed": "Could not save the timezone. Try again.",
   "mobile.server.settings.timezoneUnavailable": "Connect to this server as an owner or admin to change its timezone.",
   "mobile.server.settings.timezoneUnsupported": "Update OpenBot on this server to change its timezone here.",
+  "mobile.server.settings.signalHomeAutomatic": "Automatic",
+  "mobile.server.settings.signalHomeNearest": "The nearest Signal server",
+  "mobile.server.settings.signalHomeInUse": "In use: {name}",
+  "mobile.server.settings.signalHomeLoading": "Measuring the Signal servers…",
+  "mobile.server.settings.signalHomeSaveFailed": "Could not change the Signal server. Try again.",
+  "mobile.server.settings.signalHomeUnavailable":
+    "Connect to this server as an owner or admin to change its Signal server.",
+  "mobile.server.settings.signalHomeUnsupported": "Update OpenBot on this server to change its Signal server here.",
+  "mobile.server.settings.signalHomeDescription":
+    "Members connect to this server through this Signal server. A Signal server with a lower latency gives faster connections.",
+  "mobile.server.settings.signalHomeFallback":
+    "{chosen} does not answer. The server uses {name} until {chosen} answers again.",
+  "mobile.server.settings.signalHomeMoving": "The server moves to {name}. Members connect again in a few seconds.",
+  "mobile.server.settings.signalHomeLoadFailed": "Could not load the Signal servers.",
+  "mobile.server.settings.signalHomeLatency": "{latency} ms",
+  "mobile.server.settings.signalHomeNoAnswer": "No answer",
+  "mobile.server.settings.signalHomePlaceHelsinki1": "Helsinki 1",
+  "mobile.server.settings.signalHomePlaceHelsinki2": "Helsinki 2",
+  "mobile.server.settings.signalHomePlaceSanJose1": "San Jose 1",
+  "mobile.server.settings.signalHomePlaceSanJose2": "San Jose 2",
+  "mobile.server.settings.signalHomePlaceSydney": "Sydney",
+  "mobile.server.settings.signalHomePlaceSingapore": "Singapore",
+  "mobile.server.settings.signalHomePlaceTokyo": "Tokyo",
+  "mobile.server.settings.voiceModelDescription":
+    "Agents on this server use this model to transcribe the sound of videos that have no captions.",
+  "mobile.server.settings.voiceModelLoading": "Loading speech recognition…",
+  "mobile.server.settings.voiceModelLoadFailed": "Could not load the speech recognition model of the server.",
+  "mobile.server.settings.voiceModelSaveFailed": "Could not change the speech recognition model. Try again.",
+  "mobile.server.settings.voiceModelUnsupported":
+    "Update OpenBot on this server to change its speech recognition here.",
+  "mobile.server.settings.voiceModelReady": "Ready",
+  "mobile.server.settings.voiceModelDownloading": "Downloading: {percent}",
+  "mobile.server.settings.voiceModelSize": "{size} download",
+  "mobile.server.settings.voiceModelDownload": "Download",
+  "mobile.server.settings.voiceModelCancel": "Stop download",
+  "mobile.server.settings.voiceModelRemove": "Remove",
   "mobile.server.settings.keySection": "Server key",
   "mobile.server.settings.keyChanged": "Last change",
   "mobile.server.settings.keyChange": "Change key",
@@ -569,11 +616,45 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.settings.keyChangeFailed": "Could not change the server key. Try again.",
   "mobile.server.settings.keyOwnerOnly": "Only the owner can change the server key.",
   "mobile.server.settings.keyUnsupported": "Update OpenBot on this server to change its key here.",
+  "mobile.server.settings.turnLimit": "Threads at the same time",
+  "mobile.server.settings.turnLimitDescription":
+    "How many agent threads can run at the same time on this server. More threads use more memory.",
+  "mobile.server.settings.turnLimitAutomatic": "Automatic ({count})",
+  "mobile.server.settings.turnLimitAutomaticUnlimited": "Automatic (no limit)",
+  "mobile.server.settings.turnLimitUnlimited": "Unlimited",
+  "mobile.server.settings.turnLimitsLoadFailed": "Could not load the thread limits of this server.",
+  "mobile.server.settings.turnLimitsSaveFailed": "Could not save the thread limit. Try again.",
+  "mobile.server.settings.turnLimitsUnsupported": "Update OpenBot on this server to change its thread limit here.",
+  "mobile.server.settings.agentTaskLimit": "Parallel threads per agent",
+  "mobile.server.settings.agentTaskLimitDescription":
+    "How many threads each agent can run at the same time when the agent has no limit of its own.",
+  "mobile.server.settings.agentTaskLimitDefault": "Default ({count})",
+  "mobile.server.settings.agentLimit": "Agents on this server",
+  "mobile.server.settings.agentLimitDescription": {
+    one: "How many agents this server can have. It has {count} agent now.",
+    other: "How many agents this server can have. It has {count} agents now.",
+  },
+  "mobile.server.settings.agentLimitDefault": "Default ({count})",
+  "mobile.server.settings.agentLimitOldApps":
+    "When this server has more than {count} agents, OpenBot apps that are not up to date cannot connect to it until they update.",
+  "mobile.server.settings.agentLimitLoadFailed": "Could not load the agent limit of this server.",
+  "mobile.server.settings.agentLimitSaveFailed": "Could not save the agent limit. Try again.",
+  "mobile.server.settings.agentLimitUnsupported": "Update OpenBot on this server to change its agent limit here.",
   "mobile.server.settings.memoryLimit": "Memories per agent",
   "mobile.server.settings.memoryLimitDescription": "How many memories each agent on this server can keep.",
   "mobile.server.settings.memoryLimitLoadFailed": "Could not load the memory limit of this server.",
   "mobile.server.settings.memoryLimitSaveFailed": "Could not save the memory limit. Try again.",
   "mobile.server.settings.memoryLimitUnsupported": "Update OpenBot on this server to change its memory limit here.",
+  "mobile.server.settings.mediaApprovalCredits": "Ask before spending more than",
+  "mobile.server.settings.mediaApprovalCreditsUnit": "credits",
+  "mobile.server.settings.mediaApprovalCreditsLoadFailed": "Could not load the credit approval limit of this server.",
+  "mobile.server.settings.mediaApprovalCreditsSaveFailed": "Could not save the credit approval limit. Try again.",
+  "mobile.server.settings.mediaApprovalCreditsUnsupported":
+    "Update OpenBot on this server to change its credit approval limit here.",
+  "mobile.server.settings.mediaApprovalAgents": "Agents can use credits",
+  "mobile.server.settings.mediaApprovalAgentsSaveFailed": "Could not change agent use of credits. Try again.",
+  "mobile.server.settings.mediaApprovalAsk": "Ask when credits are needed",
+  "mobile.server.settings.mediaApprovalAskSaveFailed": "Could not change credit requests. Try again.",
   "mobile.server.settings.memoryReview": "Memory review",
   "mobile.server.settings.memoryReviewDescription":
     "How often agents on this server save lasting facts from their chats in the background.",
@@ -590,6 +671,10 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.settings.browsingMemoryDescription":
     "When you control an agent's browser, the agent learns how sites work from the pages and buttons you use. Typed text is not kept.",
   "mobile.server.settings.browsingMemoryLoadFailed": "Could not load the browsing setting.",
+  "mobile.server.settings.remoteChatContent": "Load remote content in chats",
+  "mobile.server.settings.remoteChatContentDescription":
+    "Show pictures and site icons from other websites in chats. When this is off, they show as links, and diagrams and pages load only when you tap. This applies to everyone on this server.",
+  "mobile.server.settings.remoteChatContentLoadFailed": "Could not load the remote content setting.",
   "mobile.server.settings.learningSaveFailed": "Could not save this setting. Try again.",
   "mobile.server.settings.learningUnsupported": "Update OpenBot on this server to change this setting here.",
   "mobile.server.settings.responseStyleDescription":
@@ -629,6 +714,8 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.browserProfiles.addAgents": "Add agents",
   "mobile.server.browserProfiles.agentsHint":
     "A tap gives the agent this profile, or moves it back to the shared profile. A change closes the agent's open tabs.",
+  "mobile.server.browserProfiles.movedNote":
+    "Site sign-ins stay in the old profile. A moved agent must sign in to these sites again.",
   "mobile.server.browserProfiles.clear": "Clear data",
   "mobile.server.browserProfiles.clearTitle": "Clear the data of {name}?",
   "mobile.server.browserProfiles.clearBody":
@@ -1087,7 +1174,7 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.connectors.telegram.directDescription":
     "Every message in this chat goes to the Telegram Orchestrator.",
   "mobile.server.connectors.telegram.helpRemoved":
-    "The OpenBot bot is no longer in this chat. Disconnect the chat, then add the bot again.",
+    "The bot was removed, or the group became a supergroup. Link it again with Link another chat.",
   "mobile.server.connectors.telegram.helpRelay":
     "OpenBot on {host} cannot receive Telegram messages. On {host}, sign in, give the server a name in Server settings, and keep OpenBot open.",
   "mobile.server.connectors.telegram.helpError": "OpenBot cannot reach this chat. Reconnect, or disconnect the chat.",
@@ -1127,7 +1214,7 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.connectors.whatsapp.ownNumberNote":
     "Your “Message yourself” chat and the people you allow reach OpenBot.",
   "mobile.server.connectors.whatsapp.dedicatedNote":
-    "The people you allow reach OpenBot. Other people get a code to give you.",
+    "Your “Message yourself” chat and the people you allow reach OpenBot. Other people get a code to give you.",
   "mobile.server.connectors.whatsapp.helpLoggedOut":
     "WhatsApp removed this server from the linked devices. Link the number again.",
   "mobile.server.connectors.whatsapp.helpError":
@@ -1141,7 +1228,7 @@ export const messages = defineMessages("mobile.server", {
     "Only your “Message yourself” chat and the people you allow can write. Other people get no reply. When it is off, OpenBot replies to unknown people with a code.",
   "mobile.server.connectors.whatsapp.workingMessage": "“Working on it…” message",
   "mobile.server.connectors.whatsapp.workingMessageDescription":
-    "OpenBot posts it while the agent works, then replaces it with the answer. A request that waits for an earlier request gets a waiting message too. Turn off to post only the answer.",
+    "OpenBot posts it while the agent works, then replaces it with the answer. A request that waits for an earlier request gets a waiting message too. On a personal number, only your “Message yourself” chat gets these messages. Turn off to post only the answer.",
   "mobile.server.connectors.whatsapp.statusReactions": "Status reactions",
   "mobile.server.connectors.whatsapp.statusReactionsDescription":
     "OpenBot reacts with 👀 when a message arrives and with ✅ when the answer is ready. Turn off to send no reactions.",
@@ -1201,6 +1288,16 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.connectors.whatsapp.sendersLimit": "A number can allow up to {count} contacts and groups.",
   "mobile.server.connectors.whatsapp.senderGroup": "Group",
   "mobile.server.connectors.whatsapp.removeSender": "Remove",
+  "mobile.server.connectors.whatsapp.senderReadOnlyRow": "{kind} · Read only",
+  "mobile.server.connectors.whatsapp.makeReadOnly": "Make read only",
+  "mobile.server.connectors.whatsapp.allowWork": "Let it give work",
+  "mobile.server.connectors.whatsapp.readOnlyDetail":
+    "Read only: agents can read this chat, and OpenBot never writes in it.",
+  "mobile.server.connectors.whatsapp.senderEveryMessageRow": "{kind} · Every message",
+  "mobile.server.connectors.whatsapp.answerEveryMessage": "Answer every message",
+  "mobile.server.connectors.whatsapp.answerMentionsOnly": "Answer mentions only",
+  "mobile.server.connectors.whatsapp.everyMessageDetail":
+    "Every message: the agent reads each message in this group and answers only when a message is for it.",
   "mobile.server.connectors.whatsapp.addContact": "Add contact",
   "mobile.server.connectors.whatsapp.addGroup": "Add group",
   "mobile.server.connectors.whatsapp.contactTitle": "Add a contact",
@@ -1251,6 +1348,7 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.providers.relayHint":
     "OpenBot opens the provider's sign-in page on this phone. If you must copy something back, OpenBot shows the steps first.",
   "mobile.server.providers.connectOnComputer": "Connect this provider in OpenBot on a computer.",
+  "mobile.server.providers.turnOnOnComputer": "Turn this provider on in OpenBot on a computer.",
   "mobile.server.providers.signInTo": "Sign in to {name}",
   "mobile.server.providers.starting": "Starting the sign-in on the server…",
   "mobile.server.providers.openPage": "Open sign-in page",
@@ -1319,6 +1417,7 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.providers.status.ready": "Installed",
   "mobile.server.providers.status.notInstalled": "Not installed",
   "mobile.server.providers.status.checking": "Checking",
+  "mobile.server.providers.status.off": "Off",
   "mobile.server.providers.accounts": "Accounts",
   "mobile.server.providers.accountsHint":
     "Each agent uses one account. Choose it in the agent's settings. A new account signs in on its page on this phone.",
@@ -1326,6 +1425,7 @@ export const messages = defineMessages("mobile.server", {
     "Each agent uses one account. Choose it in the agent's settings. Add an account in OpenBot on a computer.",
   "mobile.server.providers.addAccount": "Add account",
   "mobile.server.providers.addAccountWithCode": "Add account with code",
+  "mobile.server.providers.addAccountWithKey": "Add account with API key",
   "mobile.server.providers.accountGone": "This account is no longer on this server.",
   "mobile.server.providers.accountFailed": "Could not change this account. Try again.",
   "mobile.server.providers.accountName": "Name",
@@ -1338,6 +1438,12 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.providers.accountChangeKey": "Change key",
   "mobile.server.providers.accountKeyHint":
     "Paste an API key of the {provider} account. The key goes to the server. This phone does not keep it.",
+  "mobile.server.providers.codexAccountKeyHint":
+    "Paste an OpenAI API key. The server keeps it for this account only. OpenAI bills each request to the key, not to a ChatGPT plan. This phone does not keep the key.",
+  "mobile.server.providers.claudeAccountKeyHint":
+    "Paste an Anthropic API key. The server keeps it for this account only. Anthropic bills each request to the key, not to a Claude plan. This phone does not keep the key.",
+  "mobile.server.providers.geminiAccountKeyHint":
+    "Paste a Gemini API key. The server keeps it for this account only. Google bills each request to the key, not to a Google AI plan. This phone does not keep the key.",
   "mobile.server.providers.accountKeyChecking": "Checking the key…",
   "mobile.server.providers.accountKeyAddFailed": "Could not add the account. Try again.",
   "mobile.server.providers.removeAccount": "Remove account",
@@ -1346,6 +1452,11 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.providers.pool": "Pool accounts",
   "mobile.server.providers.poolHint":
     "Agents use one account until it nears a usage limit, then the account whose limit resets first.",
+  "mobile.server.providers.poolStrategy": "Use accounts",
+  "mobile.server.providers.poolFillFirst": "Fill first",
+  "mobile.server.providers.poolSpread": "Spread",
+  "mobile.server.providers.poolSpreadHint":
+    "Agents spread over the accounts with the most usage left. An agent changes accounts only when another account has much more room.",
   "mobile.server.providers.accountsPooledHint":
     "Agents share these accounts. A new account signs in on its page on this phone.",
   "mobile.server.providers.accountsPooledOnComputer":
@@ -1374,14 +1485,21 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.providers.modelsFailed": "Could not change the models. Try again.",
   "mobile.server.providers.promptCache": "Prompt cache",
   "mobile.server.providers.promptCacheHint":
-    "How long Claude keeps the context of an agent in the cache between turns. A change applies when Claude starts again.",
-  "mobile.server.providers.promptCacheDefault": "Claude Code default",
+    "How long Claude and Pi keep the context of an agent in the cache between turns. A change applies when the provider starts again.",
+  "mobile.server.providers.promptCacheDefault": "Provider default",
   "mobile.server.providers.promptCacheHour": "1 hour",
   "mobile.server.providers.promptCacheLoadFailed": "Could not load the prompt cache time of this server.",
+  "mobile.server.providers.cacheExpiryCompaction": "Compact before the cache expires",
+  "mobile.server.providers.cacheExpiryCompactionHint":
+    "When a chat with 100K or more tokens of context is idle with a 1 hour cache, the agent compacts the context before the cache expires. Then the next message does not read the full context again with no cache.",
+  "mobile.server.providers.cacheExpiryCompactionLoadFailed": "Could not load the compaction setting of this server.",
   "mobile.server.providers.compactWindow": "Compact chats at",
   "mobile.server.providers.compactWindowHint":
     "Claude Code sums up the older turns of a chat when the chat reaches this size. Lower keeps turns fast and cheap. Higher keeps more detail. A model with a smaller window compacts at its own limit.",
+  "mobile.server.providers.compactWindowOpenBotHint":
+    "OpenBot sums up the older turns of a chat when the chat reaches this size. Lower keeps turns fast and cheap. Higher keeps more detail. A model with a smaller window compacts at its own limit.",
   "mobile.server.providers.compactWindowDefault": "Claude Code default",
+  "mobile.server.providers.compactWindowModelLimit": "Model limit",
   "mobile.server.providers.compactWindowTokens": "{size} tokens",
   "mobile.server.providers.compactWindowLoadFailed": "Could not load the compaction size of this server.",
   "mobile.server.environment.row": "Variables",
@@ -1432,7 +1550,10 @@ export const messages = defineMessages("mobile.server", {
     "ChatGPT uses this key, not your ChatGPT plan. OpenAI bills each request to the key. The plan's usage is not shown.",
   "mobile.server.providers.codexKeyAlternative":
     "Or log in with an OpenAI API key. OpenAI bills each request to the key.",
+  "mobile.server.providers.museKeyInUse": "Muse uses this key, not your sign-in. To use your sign-in, remove the key.",
   "mobile.server.providers.sectionUse": "Use",
+  "mobile.server.providers.useProvider": "Use {name}",
+  "mobile.server.providers.turnOnToUse": "Turn {name} on to use it.",
   "mobile.server.providers.unused": "No agent uses it",
   "mobile.server.providers.usedByCount": { one: "1 agent uses it", other: "{count} agents use it" },
   "mobile.server.providers.defaultForNew": "Default for new agents",
@@ -1658,8 +1779,14 @@ export const messages = defineMessages("mobile.server", {
     "Connects one time with these settings and shows the number of tools. Nothing is saved.",
   "mobile.server.mcp.testFailed": "The MCP server did not answer.",
   "mobile.server.mcp.connected": { one: "Connected · {count} tool", other: "Connected · {count} tools" },
+  "mobile.server.mcp.noTools":
+    "Connected, but the server lists no tools. Check which tools are turned on in the service's own settings, then test again.",
   "mobile.server.mcp.signInOnComputer":
     "This MCP server asks you to sign in. Sign in from OpenBot on a computer, then test again.",
+  "mobile.server.mcp.signIn": "Sign in",
+  "mobile.server.mcp.signInHere": "This MCP server asks you to sign in. Tap Sign in, then test again.",
+  "mobile.server.mcp.signInNotOffered":
+    "This server does not let OpenBot sign in. A server that accepts a key in its address or headers does not need a sign-in: tap Test connection to see if it finds the tools. If it finds no tools, use another way to connect, such as a local MCP server.",
   "mobile.server.mcp.signedInDescription": "{server} is signed in to this MCP server.",
   "mobile.server.mcp.signOut": "Sign out",
   "mobile.server.mcp.saveFailed": "Could not save the change. Try again.",
@@ -1700,6 +1827,7 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.planLimits.windowLeft": "{window} {percent}% left",
   "mobile.server.planLimits.resetsAt": "Resets {time}",
   "mobile.server.planLimits.empty": "No provider has reported its limits yet.",
+  "mobile.server.planLimits.notReported": "No usage reading",
   "mobile.server.planLimits.more": "+{number}",
   "mobile.server.planLimits.window.limit": "Limit",
   "mobile.server.planLimits.window.weekly": "Weekly",
@@ -1708,6 +1836,10 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.planLimits.window.fiveHour": "5-hour",
   "mobile.server.planLimits.window.hours": { one: "{count}-hour", other: "{count}-hour" },
   "mobile.server.planLimits.window.minutes": "{minutes} min",
+  "mobile.server.planLimits.window.group": "{group} · {window}",
+  "mobile.server.planLimits.window.total": "Total",
+  "mobile.server.planLimits.window.cursorModels": "Cursor models",
+  "mobile.server.planLimits.window.otherModels": "Other models",
   "mobile.server.settings.updates": "Updates",
   "mobile.server.settings.updateAvailable": "Update available",
   "mobile.server.route.updates": "Updates",
@@ -1755,10 +1887,13 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.update.autoInstallTitle": "Install updates automatically",
   "mobile.server.update.autoInstallDescription":
     "{name} restarts into a downloaded update when its agents are idle. Members are disconnected for a short time and connect again automatically.",
+  "mobile.server.update.earlyAccessTitle": "Early access",
+  "mobile.server.update.earlyAccessDescription":
+    "{name} receives each release while it rolls out, before most servers get it.",
   "mobile.server.update.waitingFor": "Waiting for {reasons}.",
   "mobile.server.update.disabledTitle": "Remote updates are off",
   "mobile.server.update.disabledDescription":
-    "The user of {name} turned off updates from server members. Ask them to update OpenBot or to turn the setting on.",
+    "The user of {name} turned off updates from server members. Ask them to update OpenBot, or to open Settings > Updates on that computer and turn on “Allow updates from server members”.",
   "mobile.server.update.managedTitle": "A Host Manager controls updates",
   "mobile.server.update.managedDescription": "OpenBot Host Manager updates {name}. Contact the host administrator.",
   "mobile.server.update.unsupportedTitle": "{name} cannot update itself",
@@ -2035,4 +2170,41 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.transfer.copyAgents": "Agents to copy",
   "mobile.server.transfer.copyNext": "Copied agents use the approval rules of {server}.",
   "mobile.server.transfer.copyNoServer": "Connect to another server as an owner or admin to copy agents to it.",
+  "mobile.server.route.ownerTransfer": "Transfer ownership",
+  "mobile.server.ownerTransfer.unavailable": "Connect to this server as its owner to transfer ownership.",
+  "mobile.server.ownerTransfer.hosted": "OpenBot hosts this server, so its owner cannot change.",
+  "mobile.server.ownerTransfer.lede":
+    "The new owner gets an email and must accept while signed in with that email. Then you are removed from this server.",
+  "mobile.server.ownerTransfer.email": "Email of the new owner",
+  "mobile.server.ownerTransfer.send": "Send",
+  "mobile.server.ownerTransfer.sending": "Sending…",
+  "mobile.server.ownerTransfer.stays":
+    "Agents, chats, routines, provider sign-ins, saved keys, Vault logins, browser sign-ins, and connected apps stay on the server. The new owner can use them.",
+  "mobile.server.ownerTransfer.expiry": "The request expires after 7 days.",
+  "mobile.server.ownerTransfer.confirmTitle": "Make {email} the owner?",
+  "mobile.server.ownerTransfer.confirmBody":
+    "When {email} accepts, they become the owner of {server} and you lose access to it. The data stays on the server. The request expires after 7 days.",
+  "mobile.server.ownerTransfer.confirm": "Transfer",
+  "mobile.server.ownerTransfer.sendFailed": "The request was not sent.",
+  "mobile.server.ownerTransfer.loadFailed": "Could not read the pending transfer.",
+  "mobile.server.ownerTransfer.pending": "Waiting for the new owner",
+  "mobile.server.ownerTransfer.expires": "Expires {date}",
+  "mobile.server.ownerTransfer.pendingNote":
+    "{email} must accept while signed in with this email. Until then, you stay the owner.",
+  "mobile.server.ownerTransfer.cancel": "Cancel transfer",
+  "mobile.server.ownerTransfer.cancelTitle": "Cancel the transfer?",
+  "mobile.server.ownerTransfer.cancelBody": "{email} can no longer accept it.",
+  "mobile.server.ownerTransfer.keep": "Keep",
+  "mobile.server.ownerTransfer.cancelFailed": "The transfer was not cancelled.",
+  "mobile.server.ownerTransfer.incomingTitle": "Become the owner of {server}?",
+  "mobile.server.ownerTransfer.incomingBody":
+    "{name} wants to make you the owner of {server}. You get full control of the server, and its agents, chats, routines, and saved sign-ins stay on it. {name} loses access. Anyone who can still sign in to the computer that runs the server can use your OpenBot account. Change its passwords and SSH keys.",
+  "mobile.server.ownerTransfer.accept": "Accept",
+  "mobile.server.ownerTransfer.decline": "Decline",
+  "mobile.server.ownerTransfer.accepted": "You are now the owner of {server}.",
+  "mobile.server.ownerTransfer.acceptFailed": "Could not accept the transfer",
+  "mobile.server.ownerTransfer.declineFailed": "Could not decline the transfer",
+  "mobile.server.ownerTransfer.tryAgain": "Try again later.",
+  "mobile.server.providers.updateAll": "Update all",
+  "mobile.server.providers.updateAllFailed": "Some updates did not start. Try again.",
 });

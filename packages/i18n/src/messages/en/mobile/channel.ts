@@ -41,6 +41,9 @@ export const messages = defineMessages("mobile.channel", {
   "mobile.channel.chat.deletedNotice": "Deleted channel. Preview only.",
   "mobile.channel.chat.waitBusy": "Waiting - {name} is working in {channel}",
   "mobile.channel.chat.waitFull": "Waiting - {name} starts when a running task ends",
+  "mobile.channel.chat.waitPlace": "Waiting - {name} starts when a place is free. Working now: {working}",
+  "mobile.channel.chat.waitFolder": "Waiting - {holder} uses the folder {folder} before {name}",
+  "mobile.channel.chat.waitBrowser": "Waiting - {holder} uses the browser before {name}",
   "mobile.channel.records.connect": "Connect to the server to edit this channel.",
   "mobile.channel.records.loadFailed": "Could not load channel settings.",
   "mobile.channel.records.gone": "This item is no longer available.",
@@ -76,6 +79,8 @@ export const messages = defineMessages("mobile.channel", {
   "mobile.channel.form.deselectAll": "Deselect all",
   "mobile.channel.form.memories": "Memories",
   "mobile.channel.form.routines": "Routines",
+  "mobile.channel.folders.description": "All members of {channel} can change files and run commands in these folders.",
+  "mobile.channel.folders.removeBody": "Members of {channel} can no longer change files in {folder}",
   "mobile.channel.form.deleteTitle": "Delete channel?",
   "mobile.channel.form.deleteBody":
     "This stops the channel. Its history stays in Deleted channels for preview only. You can restore it from there. Member agents are kept.",

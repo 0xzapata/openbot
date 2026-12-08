@@ -47,6 +47,9 @@ export const messages = {
   "mobile.channel.chat.deletedNotice": "Usunięty kanał. Tylko podgląd.",
   "mobile.channel.chat.waitBusy": "Oczekiwanie – {name} pracuje w kanale {channel}",
   "mobile.channel.chat.waitFull": "Oczekiwanie – {name} zacznie, gdy skończy się trwające zadanie",
+  "mobile.channel.chat.waitPlace": "Oczekiwanie – {name} zacznie, gdy zwolni się miejsce. Teraz pracują: {working}",
+  "mobile.channel.chat.waitFolder": "Oczekiwanie – najpierw {holder} używa folderu {folder}, potem {name}",
+  "mobile.channel.chat.waitBrowser": "Oczekiwanie – najpierw {holder} używa przeglądarki, potem {name}",
   "mobile.channel.records.connect": "Połącz się z serwerem, aby edytować ten kanał.",
   "mobile.channel.records.loadFailed": "Nie udało się wczytać ustawień kanału.",
   "mobile.channel.records.gone": "Ten element nie jest już dostępny.",
@@ -82,6 +85,9 @@ export const messages = {
   "mobile.channel.form.deselectAll": "Odznacz wszystko",
   "mobile.channel.form.memories": "Wspomnienia",
   "mobile.channel.form.routines": "Rutyny",
+  "mobile.channel.folders.description":
+    "Wszyscy członkowie kanału {channel} mogą zmieniać pliki i uruchamiać polecenia w tych folderach.",
+  "mobile.channel.folders.removeBody": "Członkowie kanału {channel} nie mogą już zmieniać plików w {folder}",
   "mobile.channel.form.deleteTitle": "Usunąć kanał?",
   "mobile.channel.form.deleteBody":
     "To zatrzyma kanał. Jego historia zostanie w sekcji „Usunięte kanały” tylko do podglądu. Można go stamtąd przywrócić. Agenci należący do kanału zostaną zachowani.",

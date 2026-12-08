@@ -50,7 +50,6 @@
 .settings-modal-nav-item svg {
   width: var(--openbot-icon-md);
   height: var(--openbot-icon-md);
-  stroke-width: var(--openbot-icon-stroke);
 }
 
 .settings-modal-nav-item[aria-current="page"] {
@@ -477,6 +476,12 @@
   width: 220px;
 }
 
+.ui-select-item-label:has(> .settings-font-option) {
+  flex: 1;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--openbot-leading-sm);
+}
+
 .ui-select-item.settings-modal-select-group-end {
   margin-bottom: var(--openbot-space-1);
   border-bottom: 1px solid var(--openbot-border);
@@ -509,6 +514,12 @@
 
 .app-settings-modal-shell .settings-modal-update-actions {
   flex-wrap: wrap;
+}
+
+.settings-modal-early-access-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--openbot-space-2);
 }
 
 .app-settings-modal-shell .settings-modal-update-status {

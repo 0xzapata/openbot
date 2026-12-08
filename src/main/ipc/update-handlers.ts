@@ -11,12 +11,12 @@ export interface UpdateIpcDependencies {
   updater: UpdateService;
   updatePreferenceFile: string;
   requestedUpdate: Pick<RequestedUpdate, "cancel" | "setPreference">;
-  idleRestart: Pick<IdleRestart, "request" | "cancel">;
+  idleRestart: Pick<IdleRestart, "request" | "cancel" | "restartNow">;
   describeReadiness: () => RestartReadiness;
 }
 
 function restartWouldStopWork({ reasons }: RestartReadiness): boolean {
-  return reasons.some((reason) => reason !== "initialization");
+  return reasons.some((reason) => reason !== "initialization" && reason !== "open-question");
 }
 
 export function updateIpcHandlers({
@@ -32,7 +32,9 @@ export function updateIpcHandlers({
       check: handler(() => runCauseEffect(updater.checkForUpdates())),
       download: handler(() => runCauseEffect(updater.downloadUpdate())),
       install: handler(async () => {
-        if (restartWouldStopWork(describeReadiness())) return idleRestart.request("update");
+        if (await runCauseEffect(updater.openDownloadPageIfInstallKeepsFailing())) return updater.getStatus();
+        if (restartWouldStopWork(describeReadiness()))
+          return idleRestart.request("update", { ignoreOpenQuestions: true });
         await runCauseEffect(updater.installUpdate());
         return updater.getStatus();
       }),
@@ -44,8 +46,13 @@ export function updateIpcHandlers({
         requestedUpdate.cancel();
         return updater.getStatus();
       }),
-      restartWhenIdle: payloadHandler(parseIdleRestartTarget, (target) => idleRestart.request(target)),
+      restartWhenIdle: payloadHandler(parseIdleRestartTarget, async (target) => {
+        if (target === "update" && (await runCauseEffect(updater.openDownloadPageIfInstallKeepsFailing())))
+          return idleRestart.request("relaunch");
+        return idleRestart.request(target);
+      }),
       cancelIdleRestart: handler(() => idleRestart.cancel()),
+      restartNow: handler(() => idleRestart.restartNow()),
     },
   };
 }

@@ -12,6 +12,7 @@ import {
   ItemDescription,
   ItemGroup,
   ItemTitle,
+  Keyboard,
   SettingsSection,
   SlidersHorizontal,
   SwitchField,
@@ -29,6 +30,7 @@ import { ChatBubbleStyleSelect } from "@openbot/ui/features/settings/ChatBubbleS
 import { OwnChatColorTrigger } from "@openbot/ui/features/settings/ChatColorSetting";
 import { LanguageSelect } from "@openbot/ui/features/settings/LanguageSelect";
 import { NotificationMatrix, NotificationScopeTitle } from "@openbot/ui/features/settings/NotificationMatrix";
+import { NotificationRules } from "@openbot/ui/features/settings/NotificationRules";
 import { SendShortcutSelect } from "@openbot/ui/features/settings/SendShortcutSelect";
 import { SettingsDialogShell, type SettingsPagePlacement } from "@openbot/ui/features/settings/SettingsDialogShell";
 import { SettingsProfileTab } from "@openbot/ui/features/settings/SettingsProfileTab";
@@ -37,7 +39,7 @@ import { SoundChoiceSelect } from "@openbot/ui/features/settings/SoundChoiceSele
 import { createSettingsProfileStore } from "@openbot/ui/features/settings/stores/profile-store";
 import { TalkKeyRecorder } from "@openbot/ui/features/settings/TalkKeyRecorder";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { readActionSoundChoice, setActionSoundChoice } from "../../action-sounds";
 import { setShowAgentSteps, useShowAgentSteps } from "../../agent-steps-preference";
 import { setChatBubbleStyle, useChatBubbleStyle } from "../../chat-bubble-style-preference";
@@ -48,14 +50,16 @@ import { useLayout } from "../../layout";
 import { currentDevicePlatform, setSendShortcutMode, useSendShortcutMode } from "../../send-shortcut-preference";
 import { setVoiceTalkKey, useVoiceTalkKey } from "../conversation/voice-talk-key";
 import { ChatBackdropSetting } from "../settings/ChatBackdropSetting";
+import { type LiveVoiceAccountChoice, LiveVoiceAccountRow } from "../settings/LiveVoiceAccountRow";
 import { MotionSwitches } from "../settings/MotionSwitches";
+import { SettingsKeyboardTab } from "../settings/SettingsKeyboardTab";
 import type { WebAccountCalls } from "./web-account";
 import { sendWebAnalyticsChoice, setWebAnalyticsEnabled } from "./web-analytics";
 import { setWebChatBackground, useWebChatBackground } from "./web-chat-background";
 import { setWebLiveVoice, useWebLiveVoice } from "./web-live-voice";
 import type { WebNotificationSettings } from "./web-notification-settings";
 
-const TABS = ["profile", "preferences", "referral"] as const;
+const TABS = ["profile", "preferences", "keyboard", "referral"] as const;
 type WebAccountSettingsTab = (typeof TABS)[number];
 
 const TAB_ITEMS = {
@@ -68,6 +72,11 @@ const TAB_ITEMS = {
     titleKey: "webClient.settings.preferences.title",
     descriptionKey: "webClient.settings.preferences.description",
     icon: SlidersHorizontal,
+  },
+  keyboard: {
+    titleKey: "settings.tab.keyboard.title",
+    descriptionKey: "settings.tab.keyboard.description",
+    icon: Keyboard,
   },
   referral: {
     titleKey: "settings.tab.referral.title",
@@ -85,6 +94,7 @@ export interface WebAccountSettingsProps {
   page: SettingsPagePlacement | undefined;
   account: CentralAuthUser;
   calls: WebAccountCalls;
+  liveVoiceAccount?: LiveVoiceAccountChoice | undefined;
   language: AppLanguage;
   onChangeLanguage: (language: AppLanguage) => void;
   appearance: AppAppearance;
@@ -94,6 +104,8 @@ export interface WebAccountSettingsProps {
   onSignOut: () => Promise<void>;
   notifications: WebNotificationSettings;
   notificationFocusRequest?: { serverId: string; nonce: number } | null | undefined;
+  keyboardFocusRequest?: number | null | undefined;
+  extensionSignInReloadKey?: unknown;
 }
 
 export default function WebAccountSettings(props: WebAccountSettingsProps) {
@@ -137,15 +149,36 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
     },
     () => activeTab() === "profile",
   );
+  const extensionSignIn = {
+    snoozedUntil: () => props.calls.listExtensionSignIns().then((listed) => listed.snoozedUntil),
+    unsnooze: () => props.calls.unsnoozeExtensionSignIn(),
+  };
   const referral = createReferralStore(
     () => props.referral,
     () => props.open && activeTab() === "referral",
   );
   const navItem = () => TAB_ITEMS[activeTab()];
+  const openFocusRequest = () => (props.open ? (props.notificationFocusRequest ?? null) : null);
+  const focusOnRules = (serverId: string) =>
+    props.notifications.rules.servers().some((server) => server.id === serverId);
+  const rulesFocus = () => {
+    const request = openFocusRequest();
+    return request && focusOnRules(request.serverId) ? request : null;
+  };
+  const matrixFocus = () => {
+    const request = openFocusRequest();
+    return request && !focusOnRules(request.serverId) ? request : null;
+  };
   createEffect(
     () => (props.open ? props.notificationFocusRequest : null),
     (request) => {
       if (request) setActiveTab("preferences");
+    },
+  );
+  createEffect(
+    () => (props.open ? props.keyboardFocusRequest : null),
+    (request) => {
+      if (request) setActiveTab("keyboard");
     },
   );
 
@@ -210,7 +243,13 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
             canListSessions
             canRevokeSession
             onSignOut={props.onSignOut}
+            extensionSignIn={extensionSignIn}
+            extensionSignInReloadKey={props.extensionSignInReloadKey}
           />
+        </Tabs.Content>
+
+        <Tabs.Content value="keyboard" class="settings-modal-tab-panel" data-tab="keyboard">
+          <SettingsKeyboardTab />
         </Tabs.Content>
 
         <Tabs.Content value="referral" class="settings-modal-tab-panel" data-tab="referral">
@@ -356,6 +395,11 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
                 label={t("settings.voice.speech.codexLive.title")}
                 description={t("settings.voice.speech.codexLive.serverDescription")}
               />
+              <Show when={props.liveVoiceAccount}>
+                {(choice) => (
+                  <LiveVoiceAccountRow choice={choice()} disabled={!webLiveVoice()} selectMount={modalElement} />
+                )}
+              </Show>
             </ItemGroup>
           </SettingsSection>
           <SettingsSection title={t("settings.analytics.title")}>
@@ -373,26 +417,45 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
               />
             </ItemGroup>
           </SettingsSection>
-          <SettingsSection
-            title={
-              <NotificationScopeTitle
-                title={t("settings.notifications.whatYouHear")}
-                scope="settings.notifications.allDevices"
-              />
-            }
-          >
-            <NotificationMatrix
-              servers={props.notifications.matrixServers()}
-              device="browser"
-              onSetServerLevel={props.notifications.setServerLevel}
-              onSetAgentLevel={props.notifications.setAgentLevel}
-              onMute={props.notifications.mute}
-              onUnmute={props.notifications.unmute}
-              onRetry={props.notifications.retry}
-              focusRequest={props.open ? props.notificationFocusRequest : null}
+          <Show when={props.notifications.rules.servers().length > 0}>
+            <NotificationRules
+              servers={props.notifications.rules.servers()}
+              defaults={props.notifications.rules.defaults()}
+              onSetDefaults={props.notifications.rules.setDefaults}
+              onSetException={props.notifications.rules.setException}
+              onRemoveException={props.notifications.rules.removeException}
+              onRetry={props.notifications.rules.retry}
+              focusRequest={rulesFocus()}
               menuMount={modalElement}
             />
-          </SettingsSection>
+          </Show>
+          <Show when={props.notifications.matrixServers().length > 0}>
+            <SettingsSection
+              title={
+                <NotificationScopeTitle
+                  title={t("settings.notifications.whatYouHear")}
+                  scope="settings.notifications.allDevices"
+                />
+              }
+              description={
+                props.notifications.rules.servers().length > 0
+                  ? t("settings.notificationRules.olderServers")
+                  : undefined
+              }
+            >
+              <NotificationMatrix
+                servers={props.notifications.matrixServers()}
+                device="browser"
+                onSetServerLevel={props.notifications.setServerLevel}
+                onSetAgentLevel={props.notifications.setAgentLevel}
+                onMute={props.notifications.mute}
+                onUnmute={props.notifications.unmute}
+                onRetry={props.notifications.retry}
+                focusRequest={matrixFocus()}
+                menuMount={modalElement}
+              />
+            </SettingsSection>
+          </Show>
           <SettingsSection title={t("settings.notifications.thisBrowser")}>
             <ItemGroup class="settings-modal-card">
               <Item class="settings-modal-row">

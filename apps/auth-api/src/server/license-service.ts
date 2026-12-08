@@ -47,9 +47,10 @@ import {
   stripeFailure,
   stripeRequest,
 } from "./billing-errors";
+import { isBillingHistoryLifecycleAction } from "./billing-history";
 import { type BillingPurchase, purchaseEvent, reportPurchase, subscriptionEnd } from "./billing-purchase";
 import type { BillingSales } from "./billing-sales";
-import { checkoutTax } from "./billing-tax";
+import type { CheckoutTax } from "./billing-tax";
 import type { LicenseEmailInput } from "./email-templates";
 import type { RemoteFailure } from "./remote-control-plane";
 import type { SmtpLicenseMessage } from "./smtp-email-delivery";
@@ -63,6 +64,7 @@ import {
   type StripeSubscription,
   type StripeTransportError,
   subscriptionCustomerId,
+  subscriptionLatestCycleInvoiceStatus,
   subscriptionLatestInvoiceId,
   subscriptionLicenseItem,
   subscriptionPaymentMethodId,
@@ -144,10 +146,11 @@ export interface LicenseServiceOptions {
   stripe: StripeClient;
   secretKey: string;
   trialEnd?: number | null;
-  countryRequired?: boolean;
+  checkoutTax: (customerId: string) => Effect.Effect<CheckoutTax | null, BillingError | BillingOperationError>;
   now: () => number;
   ensureCustomer: (user: { id: string; email: string }) => Effect.Effect<string, BillingError | BillingOperationError>;
   referralCoupon?: (userId: string) => Effect.Effect<string | null, BillingError | BillingOperationError>;
+  keptReferralCoupon?: (subscriptionId: string) => Effect.Effect<string | null, BillingError | BillingOperationError>;
   analytics?: AccountAnalytics;
   sales?: BillingSales | null;
   onLicenseChanged?: (userId: string) => Effect.Effect<void, RemoteFailure>;
@@ -165,10 +168,11 @@ export class LicenseService {
   readonly #secretKey: string;
   readonly #ensureCustomer: LicenseServiceOptions["ensureCustomer"];
   readonly #referralCoupon: NonNullable<LicenseServiceOptions["referralCoupon"]> | null;
+  readonly #keptReferralCoupon: NonNullable<LicenseServiceOptions["keptReferralCoupon"]> | null;
   readonly #analytics: AccountAnalytics;
   readonly #sales: BillingSales | null;
   readonly #trialEnd: number | null;
-  readonly #countryRequired: boolean;
+  readonly #checkoutTax: LicenseServiceOptions["checkoutTax"];
   readonly #now: () => number;
   readonly #onLicenseChanged: LicenseServiceOptions["onLicenseChanged"] | null;
   readonly #onLicenseEmail: LicenseServiceOptions["onLicenseEmail"] | null;
@@ -177,10 +181,11 @@ export class LicenseService {
   constructor(options: LicenseServiceOptions) {
     this.#secretKey = options.secretKey;
     this.#trialEnd = options.trialEnd ?? null;
-    this.#countryRequired = options.countryRequired ?? false;
+    this.#checkoutTax = options.checkoutTax;
     this.#now = options.now;
     this.#ensureCustomer = options.ensureCustomer;
     this.#referralCoupon = options.referralCoupon ?? null;
+    this.#keptReferralCoupon = options.keptReferralCoupon ?? null;
     this.#analytics = options.analytics ?? NO_ACCOUNT_ANALYTICS;
     this.#sales = options.sales ?? null;
     this.#onLicenseChanged = options.onLicenseChanged ?? null;
@@ -283,7 +288,7 @@ export class LicenseService {
       if (locked && locked !== request.currency)
         return yield* new BillingError(409, "license_currency", sourceText("error.billing.licenseCurrency"));
       const customerId = yield* this.#ensureCustomer(user);
-      const tax = yield* checkoutTax(dependencies.stripe, customerId, this.#countryRequired);
+      const tax = yield* this.#checkoutTax(customerId);
       const referralCouponId = this.#referralCoupon ? yield* this.#referralCoupon(user.id) : null;
       const returnUrl = licenseReturnUrl(origin, target);
       const trialEnd = this.trialEnd();
@@ -549,7 +554,10 @@ export class LicenseService {
       const made = listed.find(
         (candidate) => candidate.metadata[LICENSE_METADATA.orderSubscription] === subscription.id,
       );
-      const referralCouponId = made || !this.#referralCoupon ? null : yield* this.#referralCoupon(ownerId);
+      const keptCouponId =
+        made || (subscription.discounts ?? []).length === 0 || !this.#keptReferralCoupon
+          ? null
+          : yield* this.#keptReferralCoupon(subscription.id);
       const license =
         made ??
         (yield* this.#stripeCall(() =>
@@ -565,7 +573,7 @@ export class LicenseService {
                 automaticTax: subscription.automatic_tax?.enabled === true,
                 taxRateIds: (subscription.default_tax_rates ?? []).map((rate) => rate.id),
                 paymentMethodId: subscriptionPaymentMethodId(subscription),
-                ...(referralCouponId ? { couponId: referralCouponId } : {}),
+                ...(keptCouponId ? { couponId: keptCouponId } : {}),
                 metadata: {
                   [BILLING_METADATA.userId]: ownerId,
                   ...licenseMetadata(licensePlanFromPrice(price)),
@@ -722,6 +730,9 @@ export class LicenseService {
       }
       const cancelAtPeriodEnd = subscription.cancel_at_period_end || typeof subscription.cancel_at === "number";
       const periodEnd = subscriptionPeriodEnd(subscription);
+      const status = awaitsFirstChargeAfterTrial(subscription, plan.interval, periodEnd)
+        ? "trialing"
+        : subscription.status;
       const [before, written] = yield* billingCall(() =>
         dependencies.database.batch<StoredLicense>([
           dependencies.database
@@ -753,7 +764,7 @@ export class LicenseService {
               subscriptionCustomerId(subscription),
               users,
               currency,
-              subscription.status,
+              status,
               periodEnd,
               cancelAtPeriodEnd ? 1 : 0,
               plan.tier,
@@ -766,14 +777,14 @@ export class LicenseService {
       const previous = before?.results[0] ?? null;
       const change =
         written?.meta.changes === 1
-          ? licenseChange(previous, { users, status: subscription.status, cancelAtPeriodEnd, plan, currency })
+          ? licenseChange(previous, { users, status, cancelAtPeriodEnd, plan, currency })
           : null;
       const unpaidTrial =
         previous !== null &&
         UNPAID_STATUSES.has(previous.status) &&
         inFirstPeriodAfterTrial(subscription, plan.interval, periodEnd);
       const neverPaid = previous === null || BEFORE_FIRST_PAYMENT_STATUSES.has(previous.status) || unpaidTrial;
-      if (written?.meta.changes === 1 && subscription.status === "active" && neverPaid) {
+      if (written?.meta.changes === 1 && status === "active" && neverPaid) {
         yield* this.#sendEmail(ownerId, subscription.id, {
           kind: "welcome",
           plan,
@@ -828,6 +839,26 @@ export class LicenseService {
           ...(reactivated === undefined ? {} : { reactivated }),
           ...(change.endReason ? { endReason: change.endReason } : {}),
         });
+        if (this.#sales && isBillingHistoryLifecycleAction(change.action))
+          yield* this.#sales
+            .lifecycle({
+              subscriptionId: subscription.id,
+              userId: ownerId,
+              action: change.action,
+              product: "license",
+              users,
+              interval: plan.interval,
+              currency,
+              amount: licensePeriodAmount(plan, users, currency),
+              status,
+              periodEnd,
+              cancelAtPeriodEnd,
+              direction: change.direction ?? null,
+              ...(reactivated === undefined ? {} : { reactivated }),
+              ...(change.endReason ? { endReason: change.endReason } : {}),
+              changedAt: readAt,
+            })
+            .pipe(Effect.catch(() => Effect.sync(() => console.warn("billing: billing history change was not saved"))));
         const event = purchaseEvent(change.action);
         if (event) {
           yield* reportPurchase(
@@ -846,7 +877,7 @@ export class LicenseService {
               interval: plan.interval,
               currency,
               amount: licensePeriodAmount(plan, users, currency),
-              trial: subscription.status === "trialing",
+              trial: status === "trialing",
             },
           );
         }
@@ -855,7 +886,7 @@ export class LicenseService {
         this.#onLicenseChanged &&
         written?.meta.changes === 1 &&
         memberLimitView(previous, previous?.updated_at ?? readAt) !==
-          memberLimitView({ users, status: subscription.status, current_period_end: periodEnd }, readAt)
+          memberLimitView({ users, status, current_period_end: periodEnd }, readAt)
       ) {
         yield* this.#onLicenseChanged(ownerId).pipe(
           Effect.catch(() =>
@@ -873,7 +904,7 @@ export class LicenseService {
         users,
         interval: plan.interval,
         currency,
-        status: subscription.status,
+        status,
       };
     },
     (operation) => operation.pipe(Effect.provide(this.#layer)),
@@ -1263,6 +1294,19 @@ function inFirstPeriodAfterTrial(
   const trialEnd = subscription.trial_end;
   if (typeof trialEnd !== "number" || periodEnd === null) return false;
   return periodEnd <= trialEnd * 1_000 + FIRST_PERIOD_AFTER_TRIAL_MS[interval];
+}
+
+function awaitsFirstChargeAfterTrial(
+  subscription: StripeSubscription,
+  interval: BillingInterval,
+  periodEnd: number | null,
+): boolean {
+  const invoiceStatus = subscriptionLatestCycleInvoiceStatus(subscription);
+  return (
+    subscription.status === "active" &&
+    (invoiceStatus === "draft" || invoiceStatus === "open") &&
+    inFirstPeriodAfterTrial(subscription, interval, periodEnd)
+  );
 }
 
 function subscriptionHasDiscount(subscription: StripeSubscription): boolean {

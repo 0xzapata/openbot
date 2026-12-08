@@ -1,24 +1,15 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import {
-  Archive,
-  ArrowRightToLine,
-  CircleX,
-  ContextMenu,
-  Input,
-  PanelRight,
-  PencilLine,
-  SlidingTabs,
-  Trash2,
-  X,
-} from "@openbot/ui";
+import { ContextMenu, Input, SlidingTabs, X } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
+import type { JSX } from "@solidjs/web";
 import { createSignal, For, flush, onSettled, Show } from "solid-js";
 import { modelPickerFit } from "../model-picker-fit";
 import { ThreadStatusText, ThreadTabIcon, threadAttention } from "./ThreadStatusMark";
 import { ThreadTabGhost } from "./ThreadTabGhost";
+import { ThreadTabMenuItems } from "./ThreadTabMenuItems";
 import { ThreadTitle } from "./ThreadTitle";
 import { setCarriedThreadTab, sidePanelTabRow, swallowNextClick } from "./thread-tab-drag";
-import { MAIN_THREAD_ID, type ThreadHeaderProps, type ThreadItem, threadBusy } from "./thread-types";
+import { MAIN_THREAD_ID, type ThreadHeaderProps, type ThreadItem } from "./thread-types";
 
 const FADE = 24;
 const DRAG_START = 4;
@@ -53,6 +44,7 @@ function renamable(props: ThreadHeaderProps, thread: ThreadItem | undefined): bo
 
 function ThreadTab(props: {
   thread: ThreadItem;
+  icon: (() => JSX.Element) | undefined;
   menuOpen: boolean;
   onClose: () => void;
   onMove: (step: -1 | 1) => void;
@@ -113,7 +105,7 @@ function ThreadTab(props: {
         }}
       >
         <span class="agent-threads-tab-icon">
-          <ThreadTabIcon status={props.thread.status} unread={props.thread.unread} />
+          <ThreadTabIcon status={props.thread.status} unread={props.thread.unread} idle={props.icon} />
         </span>
         <X class="agent-threads-tab-x" />
       </span>
@@ -454,17 +446,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
   };
   const target = () => threadOf(menuTarget()) ?? threadOf(props.activeId);
   const targetId = () => target()?.id ?? props.activeId;
-  const targetIndex = () => props.tabs.findIndex((thread) => thread.id === targetId());
-  const hasOthers = () => props.tabs.some((thread) => thread.id !== targetId());
-  const hasTabsToTheRight = () => targetIndex() < props.tabs.length - 1;
-  const isSide = () => target()?.kind === "side";
-  const targetBusy = () => {
-    const thread = target();
-    return thread ? threadBusy(thread.status) : false;
-  };
   const canRename = () => renamable(props, target());
-  const canDelete = () => isSide() && props.onDelete !== undefined;
-  const canMoveToSide = () => isSide() && props.onMoveToSide !== undefined;
   const isMenuTarget = (id: string) => menuOpen() && menuTarget() === id;
   const openChosen = (id: string) => {
     if (choosing) props.onOpen(id);
@@ -487,7 +469,11 @@ export function ThreadTabs(props: ThreadHeaderProps) {
           onPointerDown={pickTouchTarget}
         >
           <SlidingTabs.Root class="agent-threads-tabs-root" value={props.activeId} onChange={openChosen}>
-            <SlidingTabs.List ref={list} class="agent-threads-tabs" aria-label={t("conversation.threads.open")}>
+            <SlidingTabs.List
+              ref={list}
+              class="agent-threads-tabs"
+              aria-label={props.tabText?.list ?? t("conversation.threads.open")}
+            >
               <span
                 class="ui-sliding-tabs-pill agent-threads-fill"
                 aria-hidden="true"
@@ -505,6 +491,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
                 {(thread) => (
                   <ThreadTab
                     thread={thread()}
+                    icon={props.tabIcon}
                     menuOpen={isMenuTarget(thread().id)}
                     onClose={() => closeTab(thread().id)}
                     onMove={(step) => move(thread().id, step)}
@@ -517,50 +504,15 @@ export function ThreadTabs(props: ThreadHeaderProps) {
           </SlidingTabs.Root>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
-          <ContextMenu.Content class="agent-threads-tab-menu" aria-label={t("conversation.threads.actions")}>
-            <Show when={canRename()}>
-              <ContextMenu.Item onSelectAfterClose={() => startRename(targetId())}>
-                <PencilLine class="agent-context-icon size-4" aria-hidden="true" />
-                <span>{t("common.rename")}</span>
-              </ContextMenu.Item>
-              <ContextMenu.Separator />
-            </Show>
-            <Show when={canMoveToSide()}>
-              <ContextMenu.Item onSelect={() => props.onMoveToSide?.(targetId())}>
-                <PanelRight class="agent-context-icon size-4" aria-hidden="true" />
-                <span>{t("conversation.threads.toSide")}</span>
-              </ContextMenu.Item>
-              <ContextMenu.Separator />
-            </Show>
-            <ContextMenu.Item onSelect={() => props.onClose(targetId())}>
-              <X class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("conversation.threads.closeTab")}</span>
-            </ContextMenu.Item>
-            <ContextMenu.Item disabled={!hasOthers()} onSelect={() => props.onCloseOthers(targetId())}>
-              <CircleX class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("conversation.threads.closeOthers")}</span>
-            </ContextMenu.Item>
-            <ContextMenu.Item disabled={!hasTabsToTheRight()} onSelect={() => props.onCloseToTheRight(targetId())}>
-              <ArrowRightToLine class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("conversation.threads.closeRight")}</span>
-            </ContextMenu.Item>
-            <Show when={isSide()}>
-              <ContextMenu.Separator />
-              <ContextMenu.Item disabled={targetBusy()} onSelect={() => props.onArchive(targetId())}>
-                <Archive class="agent-context-icon size-4" aria-hidden="true" />
-                <span>{t("conversation.threads.archive")}</span>
-              </ContextMenu.Item>
-              <Show when={canDelete()}>
-                <ContextMenu.Item
-                  class="ui-action-menu-danger"
-                  disabled={targetBusy() || target()?.status.kind === "queued"}
-                  onSelect={() => props.onDelete?.(targetId())}
-                >
-                  <Trash2 class="agent-context-icon size-4" aria-hidden="true" />
-                  <span>{t("common.delete")}</span>
-                </ContextMenu.Item>
-              </Show>
-            </Show>
+          <ContextMenu.Content
+            class="agent-threads-tab-menu"
+            aria-label={props.tabText?.actions ?? t("conversation.threads.actions")}
+          >
+            <ThreadTabMenuItems
+              header={props}
+              threadId={targetId()}
+              onRename={canRename() ? () => startRename(targetId()) : undefined}
+            />
           </ContextMenu.Content>
         </ContextMenu.Portal>
       </ContextMenu.Root>
@@ -577,8 +529,8 @@ export function ThreadTabs(props: ThreadHeaderProps) {
             class="agent-threads-rename"
             size="sm"
             dir="auto"
-            aria-label={t("conversation.threads.name")}
-            maxlength={INPUT_LIMITS.agentTaskTitle}
+            aria-label={props.tabText?.name ?? t("conversation.threads.name")}
+            maxlength={props.tabText?.limit ?? INPUT_LIMITS.agentTaskTitle}
             defaultValue={edit().title}
             style={renameStyle(edit())}
             onKeyDown={(event: KeyboardEvent & { currentTarget: HTMLInputElement }) => {

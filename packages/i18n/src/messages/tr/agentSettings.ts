@@ -12,6 +12,7 @@ export const messages = {
   "agentSettings.session.resetNamed": "{name} ayarını sıfırla",
   "agentSettings.label": "Ajan ayarları",
   "agentSettings.title": "Ayarlar",
+  "agentSettings.loadFailed": "Ayarlar yüklenemedi",
   "agentSettings.backToDetails": "Ayrıntılara geri dön",
   "agentSettings.closeDetails": "Ayrıntıları kapat",
   "agentSettings.backToSettings": "Ayarlara dön",
@@ -50,6 +51,7 @@ export const messages = {
     other: "En fazla {count} klasör ekleyebilirsiniz",
   },
   "agentSettings.folders.browse.places": "Git",
+  "agentSettings.folders.browse.path": "Klasör yolu",
   "agentSettings.folders.browse.home": "Ana klasör",
   "agentSettings.folders.browse.parent": "Yukarı: {folder}",
   "agentSettings.folders.browse.failed": "Bu klasör açılamadı.",
@@ -84,10 +86,11 @@ export const messages = {
   "agentSettings.backupModels.intro":
     "{model}, {name} yazmaya başlamadan önce kullanım sınırına ulaşırsa {name} hangi modelin kullanılacağını size sorar.",
   "agentSettings.backupModels.introAutomatic":
-    "{model} kullanım sınırına ulaşırsa {name} sıradaki ilk uygun modele geçer. {name} yazmaya başlamadan önce {model} bir sağlayıcı hatasıyla başarısız olursa da {name} geçiş yapar.",
+    "{model} kullanım veya harcama sınırına ulaşırsa {name} sıradaki ilk uygun modele geçer. {name} yazmaya başlamadan önce {model} bir sağlayıcı hatasıyla başarısız olursa da {name} geçiş yapar.",
   "agentSettings.backupModels.ask": "Değiştirmeden önce sor",
   "agentSettings.backupModels.order": "Sıra",
   "agentSettings.backupModels.listLabel": "Yedek modeller, sırayla",
+  "agentSettings.backupModels.position": "Yedek model {position}",
   "agentSettings.backupModels.empty": "Sıra ayarlanmadı. {name} uygun her modeli sunar.",
   "agentSettings.backupModels.add": "Yedek model ekle",
   "agentSettings.backupModels.moveUp": "{model} modelini yukarı taşı",
@@ -95,7 +98,9 @@ export const messages = {
   "agentSettings.backupModels.remove": "{model} modelini kaldır",
   "agentSettings.backupModels.limited": "Kullanım sınırına ulaşıldı · atlandı",
   "agentSettings.backupModels.unavailable": "Şu an uygun değil · atlandı",
+  "agentSettings.backupModels.workspaceOnly": "Yalnızca çalışma alanı ile çalışmaz · atlandı",
   "agentSettings.backupModels.withAccount": "{model} · {account}",
+  "agentSettings.backupModels.withProvider": "{model} · {provider}",
   "agentSettings.backupModels.note":
     "Bir kullanım sınırı {name} işe başladıktan sonra onu durdurursa, {name} aynı işe sıradaki ilk kullanılabilir modelle devam eder. Sınır bittiğinde veya bir sağlayıcı hatasından 10 dakika sonra {model} modeline geri döner.",
   "agentSettings.groups.brain": "Beyin",
@@ -103,6 +108,18 @@ export const messages = {
   "agentSettings.groups.does": "Görevler",
   "agentSettings.groups.rules": "Kurallar",
   "agentSettings.saveFailed": "Ajan ayarları kaydedilemedi.",
+  "agentSettings.voice.title": "Ses",
+  "agentSettings.voice.default": "Varsayılan",
+  "agentSettings.voice.female": "Kadın",
+  "agentSettings.voice.male": "Erkek",
+  "agentSettings.voice.other": "Diğer",
+  "agentSettings.voice.liveFor": "{name} için sesli konuşma",
+  "agentSettings.voice.spokenFor": "{name} için sesli yanıtlar",
+  "agentSettings.voice.list.title": "Ajan sesleri",
+  "agentSettings.voice.list.search": "Ajan ara",
+  "agentSettings.voice.list.distinct": "Her ajana farklı bir ses ver",
+  "agentSettings.voice.list.noMatch": "Eşleşen ajan yok.",
+  "agentSettings.voice.list.saveFailed": "Ajan sesleri kaydedilemedi. Tekrar dene.",
   "agentSettings.name": "Ad",
   "agentSettings.nameLabel": "Ajan adı",
   "agentSettings.agentTitle": "Başlık",
@@ -180,6 +197,8 @@ export const messages = {
     "Ajan sıfırdan başlar ve gerektiğinde bu sohbette arama yapabilir. Mesajlar bir ayırıcının üzerinde görünür kalır. Talimatlar, model, araçlar, bellekler, çalışma alanı ve tarayıcı değişmez.",
   "agentSettings.newChat.confirm": "Yeni sohbet başlat",
   "agentSettings.newChat.failed": "Yeni bir sohbet başlatılamadı.",
+  "agentSettings.newChat.busy":
+    "Ajan çalışıyor. Yeni bir sohbet başlatmak için bitmesini bekleyin veya ajanı durdurun.",
   "agentSettings.deleteHistory.title": "Geçmişi sil",
   "agentSettings.deleteHistory.description": "Bu sohbetin mesajları silinir ve ajan onları unutur. Kurulumu kalır.",
   "agentSettings.deleteHistory.button": "Sil",
@@ -188,6 +207,9 @@ export const messages = {
     "Bu sohbetin tüm mesajları ve dosyaları OpenBot'tan silinir ve ajan onları unutur. Bu işlem geri alınamaz. Yan konular, talimatlar, model, araçlar, anılar, çalışma alanı ve tarayıcı değişmez.",
   "agentSettings.deleteHistory.confirm": "Geçmişi sil",
   "agentSettings.deleteHistory.failed": "Geçmiş silinemedi.",
+  "agentSettings.deleteAgent.title": "Ajanı sil",
+  "agentSettings.deleteAgent.description": "Ajan, sohbeti, bellekleri, rutinleri ve çalışma alanı OpenBot’tan silinir.",
+  "agentSettings.deleteAgent.button": "Sil",
   "agentSettings.fullAccess.title": "Bu ajana tam erişim verilsin mi?",
   "agentSettings.fullAccess.askTitle": "Bu ajan çalışma alanının dışında çalışabilsin mi?",
   "agentSettings.fullAccess.description":
@@ -225,6 +247,9 @@ export const messages = {
     "Sohbeti uzadığında ajanın yeni bir sohbet başlatmasına izin verir. Önce notlarını kaydeder.",
   "agentSettings.quickAcknowledgement.title": "Uzun görevlerden önce planı göster",
   "agentSettings.quickAcknowledgement.description": "Uzun bir görevden önce ajan planını gösterir.",
+  "agentSettings.builtinMemory.title": "OpenBot belleği",
+  "agentSettings.builtinMemory.description":
+    "Ajan kendi belleklerini kaydeder ve okur. Yalnızca Mem0 gibi bir bellek uygulaması kullanmak için kapatın. Kayıtlı bellekler kalır.",
   "agentSettings.browserProfile.label": "Tarayıcı profili",
   "agentSettings.browserProfile.shared": "Paylaşılan",
   "agentSettings.browserProfile.agent": "Yalnızca bu ajan",
@@ -234,6 +259,8 @@ export const messages = {
   "agentSettings.browserProfile.manageDescription":
     "Her profil kendi oturum açma bilgilerini ve çerezlerini tutar. Bir değişiklik ajanın açık sekmelerini kapatır.",
   "agentSettings.browserProfile.manage": "Yönet",
+  "agentSettings.browserProfile.movedNote":
+    "Sitelerdeki oturumlar eski profilde kalır. Ajanın bu sitelerde yeniden oturum açması gerekir.",
   "agentSettings.runtime.workspaceEnforcedProcess":
     "Tüm {provider} süreci bir korumalı alanda (sandbox) çalışır, bu nedenle dışarıya yazma işlemi başarısız olur. Yalnızca macOS'ta kullanılabilir.",
 } as const satisfies PartialTranslation<typeof source>;

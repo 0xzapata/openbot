@@ -42,6 +42,7 @@ export interface AgentProviderStatus {
   lastErrorAt?: number;
   accounts?: ProviderAccountStatus[];
   accountPool?: ProviderAccountPool;
+  liveVoiceAccount?: string;
   modelSource?: ProviderModelSource;
 }
 
@@ -97,9 +98,18 @@ export function withModelSources(status: AgentStatus, sources: readonly Provider
   };
 }
 
+export const PROVIDER_ACCOUNT_POOL_STRATEGIES = ["fillFirst", "spread"] as const;
+export type ProviderAccountPoolStrategy = (typeof PROVIDER_ACCOUNT_POOL_STRATEGIES)[number];
+
+export function isProviderAccountPoolStrategy(value: unknown): value is ProviderAccountPoolStrategy {
+  return PROVIDER_ACCOUNT_POOL_STRATEGIES.some((strategy) => strategy === value);
+}
+
 export interface ProviderAccountPool {
   leftOut: string[];
   inUse: string | null;
+  strategy?: ProviderAccountPoolStrategy;
+  accountModels?: true;
 }
 
 export const DEFAULT_PROVIDER_ACCOUNT_ID = "default";
@@ -110,7 +120,7 @@ export function isProviderAccountId(value: unknown): value is string {
   return typeof value === "string" && PROVIDER_ACCOUNT_ID.test(value);
 }
 
-export const MAX_PROVIDER_ACCOUNTS = 10;
+export const MAX_PROVIDER_ACCOUNTS = 100;
 
 export const PROVIDER_ACCOUNT_STATES = ["connected", "connecting", "checking", "signed-out", "error"] as const;
 export type ProviderAccountState = (typeof PROVIDER_ACCOUNT_STATES)[number];
@@ -121,6 +131,7 @@ export interface ProviderAccountStatus {
   email: string | null;
   state: ProviderAccountState;
   message: string | null;
+  usesApiKey?: boolean;
   models?: AgentModelOption[];
 }
 
@@ -134,6 +145,7 @@ export function isProviderAccountStatus(value: unknown): value is ProviderAccoun
     isNullableBoundedString(value.email, INPUT_LIMITS.email) &&
     isBoundedString(value.state, INPUT_LIMITS.identifier) &&
     isNullableBoundedString(value.message, INPUT_LIMITS.messageText) &&
+    (value.usesApiKey === undefined || typeof value.usesApiKey === "boolean") &&
     (value.models === undefined || (Array.isArray(value.models) && value.models.every(isAgentModelOption)))
   );
 }
@@ -164,6 +176,7 @@ function isAgentProviderStatus(value: unknown): value is AgentProviderStatus {
         value.accounts.length <= MAX_PROVIDER_ACCOUNTS &&
         value.accounts.every(isProviderAccountStatus))) &&
     (value.accountPool === undefined || isProviderAccountPool(value.accountPool)) &&
+    (value.liveVoiceAccount === undefined || isProviderAccountId(value.liveVoiceAccount)) &&
     (value.modelSource === undefined || isProviderModelSource(value.modelSource))
   );
 }
@@ -174,7 +187,9 @@ export function isProviderAccountPool(value: unknown): value is ProviderAccountP
     Array.isArray(value.leftOut) &&
     value.leftOut.length <= MAX_PROVIDER_ACCOUNTS &&
     value.leftOut.every(isProviderAccountId) &&
-    (value.inUse === null || isProviderAccountId(value.inUse))
+    (value.inUse === null || isProviderAccountId(value.inUse)) &&
+    (value.strategy === undefined || isProviderAccountPoolStrategy(value.strategy)) &&
+    (value.accountModels === undefined || value.accountModels === true)
   );
 }
 
@@ -235,6 +250,7 @@ export interface AccountUsageLimit {
   groups?: AccountUsageGroup[];
   sharedQuotaWith?: AgentProviderId;
   creditsAvailable?: boolean;
+  readFailed?: true;
 }
 
 export interface AccountUsage {
@@ -258,7 +274,8 @@ export function isAccountUsage(value: unknown): value is AccountUsage {
             limit.groups.length <= MAX_USAGE_GROUPS &&
             limit.groups.every(isAccountUsageGroup))) &&
         (limit.sharedQuotaWith === undefined || isAgentProvider(limit.sharedQuotaWith)) &&
-        (limit.creditsAvailable === undefined || typeof limit.creditsAvailable === "boolean"),
+        (limit.creditsAvailable === undefined || typeof limit.creditsAvailable === "boolean") &&
+        (limit.readFailed === undefined || limit.readFailed === true),
     )
   );
 }
@@ -303,7 +320,7 @@ export function withReadCredits(read: AccountUsageLimit | undefined, limit: Acco
 
 export const MAX_USAGE_GROUPS = 16;
 
-function isAccountUsageGroup(value: unknown): value is AccountUsageGroup {
+export function isAccountUsageGroup(value: unknown): value is AccountUsageGroup {
   return (
     isDynamicRecord(value) &&
     isBoundedString(value.name, INPUT_LIMITS.identifier) &&
@@ -371,6 +388,11 @@ export interface SetProviderAccountPoolInput {
   provider: AgentProviderId;
   enabled: boolean;
   leftOut: string[];
+  strategy?: ProviderAccountPoolStrategy;
+}
+
+export interface SetLiveVoiceAccountInput {
+  accountId: string | null;
 }
 
 export interface RemoveProviderAccountInput {
@@ -395,6 +417,7 @@ export type ProviderUsageResetOutcome = (typeof PROVIDER_USAGE_RESET_OUTCOMES)[n
 export interface HostProviderAccounts {
   providers: { provider: AgentProviderId; accounts: ProviderAccountStatus[] }[];
   pools?: { provider: AgentProviderId; pool: ProviderAccountPool }[];
+  liveVoiceAccount?: string | null;
   agents: { agentId: string; accountId: string }[];
 }
 

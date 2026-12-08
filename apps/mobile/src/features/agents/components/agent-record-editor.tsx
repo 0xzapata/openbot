@@ -17,6 +17,7 @@ import {
 } from "@openbot/contracts/ipc";
 import type { EventRoutineOwner } from "@openbot/contracts/ipc-events";
 import type { MobileTextKey } from "@openbot/i18n/mobile";
+import { routineOnceInstant } from "@openbot/team-client/routine-schedule";
 import {
   type RoutineScheduleDraft,
   routineDraftProblemCode,
@@ -24,13 +25,14 @@ import {
   routineScheduleToDraft,
   switchDraftKind,
 } from "@openbot/team-client/routine-schedule-draft";
-import { type QueryKey, useQueryClient } from "@tanstack/react-query";
+import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { Typography } from "heroui-native";
 import Check from "lucide-react-native/icons/check";
 import { useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
 import { useCSSVariable, useUniwind } from "uniwind";
+import { useQueryScope } from "@/features/auth/context/mobile-session-context";
 import { SettingsNote, SettingsRow, SettingsSection } from "@/features/settings/components/settings-content";
 import {
   type MobileAgent,
@@ -233,7 +235,7 @@ export function MemoryEditor({
                     ? !selected.userControlled
                     : selected.userControlled && selected.inclusion === choice
                 ) ? (
-                  <Check size={18} color={accent} strokeWidth={2} />
+                  <Check size={18} color={accent} />
                 ) : null
               }
               disabled={disabled || !selectionAvailable}
@@ -299,8 +301,54 @@ export function MemoryEditor({
   );
 }
 
+function onceRoutineDone(routine: RoutineRecord, saved: RoutineSchedule): boolean {
+  if (routine.active || saved.kind !== "once") return false;
+  return Date.parse(routine.updatedAt) >= routineOnceInstant(saved, routine.timezone).getTime();
+}
+
 function webhookTriggerInput(trigger: WebhookTriggerFields): EventRoutineTriggerInput {
   return { kind: "webhook", eventType: trigger.eventType, filters: trigger.filters };
+}
+
+function RoutineCheckScriptSection({
+  agent,
+  routineId,
+  disabled,
+}: {
+  agent: Pick<MobileAgent, "id" | "serverId">;
+  routineId: string;
+  disabled: boolean;
+}) {
+  const { t } = useText();
+  const workspace = useMobileWorkspaceActions();
+  const queryScope = useQueryScope();
+  const remove = useRecordAction(undefined, "mobile.agent.record.checkScript.removeFailed");
+  const scripts = useQuery({
+    retry: false,
+    queryKey: queryKeys.agentRoutineCheckScripts(queryScope, agent.serverId, agent.id),
+    queryFn: () => workspace.loadRoutineCheckScripts(agent.id, agent.serverId),
+  });
+  const checkScript = scripts.data?.find((entry) => entry.routineId === routineId)?.checkScript;
+  if (!checkScript) return null;
+  return (
+    <>
+      <SettingsSection title={t("mobile.agent.record.checkScript")} footer={t("mobile.agent.record.checkScript.help")}>
+        <SettingsRow>
+          <Typography.Paragraph selectable>{`scripts/${checkScript}`}</Typography.Paragraph>
+        </SettingsRow>
+        <SettingsRow
+          disclosure={false}
+          disabled={disabled || remove.pending}
+          onPress={() => void remove.run(() => workspace.removeRoutineCheckScript(agent.id, routineId, agent.serverId))}
+        >
+          <Typography.Paragraph className="text-danger-text">
+            {t("mobile.agent.record.checkScript.remove")}
+          </Typography.Paragraph>
+        </SettingsRow>
+      </SettingsSection>
+      <SaveError error={remove.error} />
+    </>
+  );
 }
 
 export function RoutineEditor({
@@ -377,7 +425,9 @@ export function RoutineEditor({
   const filters = edits.filters ?? filterDrafts(savedFilters);
   const eventsSupported = useMobileWorkspaceSelector((current) => current.canManageEvents(agent.serverId));
   const missedRuns = useMobileWorkspaceSelector((current) => current.canManageMissedRuns(agent.serverId));
+  const onceSupported = useMobileWorkspaceSelector((current) => current.canUseOnceRoutines(agent.serverId));
   const routineResults = useMobileWorkspaceSelector((current) => current.canManageRoutineResults(agent.serverId));
+  const checkScripts = useMobileWorkspaceSelector((current) => current.canManageRoutineCheckScripts(agent.serverId));
   const agentSecretSupported = useMobileWorkspaceSelector((current) =>
     current.canGiveWebhookSecretToAgent(agent.serverId),
   );
@@ -397,7 +447,12 @@ export function RoutineEditor({
         ? { ...current, trigger: "webhook" }
         : choice === scheduleDraft.kind
           ? { ...current, trigger: "schedule" }
-          : { ...current, trigger: "schedule", schedule: switchDraftKind(scheduleDraft, choice, new Date()) },
+          : {
+              ...current,
+              trigger: "schedule",
+              schedule: switchDraftKind(scheduleDraft, choice, new Date()),
+              ...(choice === "once" ? { missedPolicy: "run-once" as const } : {}),
+            },
     );
   const setEventType = (eventType: string) => setEdits((current) => ({ ...current, eventType }));
   const setFilters = (filters: FilterDraft[]) => setEdits((current) => ({ ...current, filters }));
@@ -446,6 +501,13 @@ export function RoutineEditor({
     if (finished) router.back();
   }, [finished]);
   const disabled = !available || action.pending || (!routine && savedDraft !== null);
+  const reopens = Boolean(
+    routine &&
+      trigger === "schedule" &&
+      schedule.kind === "once" &&
+      onceRoutineDone(routine, savedSchedule) &&
+      routineOnceInstant(schedule, routine.timezone).getTime() > Date.now(),
+  );
   const validTrigger =
     trigger === "webhook" ? eventFilterDraftsValid(filters) : scheduleProblem === null && isRoutineSchedule(schedule);
   async function save() {
@@ -455,7 +517,7 @@ export function RoutineEditor({
         owner: eventOwner,
         name: name.trim(),
         instruction: instruction.trim(),
-        active: routine?.active ?? true,
+        active: reopens || (routine?.active ?? true),
         timezone,
         trigger:
           trigger === "webhook"
@@ -488,6 +550,7 @@ export function RoutineEditor({
       if (routine)
         await port.update({
           routineId: routine.id,
+          ...(reopens ? { active: true } : {}),
           ...(nameChanged ? { name: name.trim() } : {}),
           ...(instructionChanged ? { instruction: instruction.trim() } : {}),
           ...(scheduleChanged ? { schedule } : {}),
@@ -500,6 +563,7 @@ export function RoutineEditor({
         {
           agentId: agent.id,
           routineId: routine.id,
+          ...(reopens ? { active: true } : {}),
           ...(nameChanged ? { name: name.trim() } : {}),
           ...(instructionChanged ? { instruction: instruction.trim() } : {}),
           ...(scheduleChanged ? { schedule } : {}),
@@ -518,6 +582,7 @@ export function RoutineEditor({
     <RoutineTriggerPicker
       value={trigger === "webhook" ? "webhook" : scheduleDraft.kind}
       webhook={Boolean(webhookRoutine || eventsSupported)}
+      once={onceSupported || savedSchedule.kind === "once"}
       disabled={disabled}
       onSelect={selectTrigger}
     />
@@ -628,7 +693,7 @@ export function RoutineEditor({
               checked={missedPolicy === choice}
               disclosure={false}
               disabled={disabled}
-              trailing={missedPolicy === choice ? <Check size={18} color={accent} strokeWidth={2} /> : null}
+              trailing={missedPolicy === choice ? <Check size={18} color={accent} /> : null}
               onPress={() => {
                 if (choice === missedPolicy) return;
                 void haptics.selection();
@@ -734,6 +799,9 @@ export function RoutineEditor({
             </Typography.Paragraph>
           </SettingsRow>
         </SettingsSection>
+      ) : null}
+      {checkScripts && !port && routine ? (
+        <RoutineCheckScriptSection agent={agent} routineId={routine.id} disabled={disabled} />
       ) : null}
       {routineResults && !port && routine ? (
         <RoutineResultDestinationSection

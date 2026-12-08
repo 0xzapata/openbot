@@ -16,6 +16,7 @@ import type {
 import { AgentHistoryQueries, type AgentHistorySelection } from "./database/agent-history-queries";
 import { type AgentModelChange, AgentRoster } from "./database/agent-roster";
 import { AgentUsage } from "./database/agent-usage";
+import type { MessageSearchPlan } from "./database/conversation-message-search";
 import { type ConversationMarkerExclusions, ConversationQueries } from "./database/conversation-queries";
 import { ConversationWriter } from "./database/conversation-writer";
 import { DatabaseCore, type DatabaseCoreOptions, type OrchestrationEventInput } from "./database/database-core";
@@ -51,6 +52,13 @@ import {
   type ProviderHistoryTurnCursor,
 } from "./database/provider-history-store";
 import { type ProviderSession, ProviderSessions } from "./database/provider-sessions";
+import {
+  pruneDatabaseRetention,
+  pruneDatabaseRetentionBatch,
+  type RetentionPruneBatch,
+  type RetentionPruneCursor,
+  type RetentionPruneResult,
+} from "./database/retention-pruner";
 import { withTransaction } from "./database/sqlite-transaction";
 import { ThreadEventCompaction, type ThreadEventCompactionBatch } from "./database/thread-event-compaction";
 import { ThreadReplay } from "./database/thread-replay";
@@ -71,6 +79,11 @@ export type {
   ProviderHistoryStageResult,
   ProviderHistoryTurnCursor,
 } from "./database/provider-history-store";
+
+import { keepNewMessagesAfterStored } from "./database/thread-message-order";
+
+import { perfTimed } from "./perf-probe-hooks";
+
 export type { ProviderSession } from "./database/provider-sessions";
 export type { ThreadEventCompactionBatch } from "./database/thread-event-compaction";
 export type { StoredThreadSummary } from "./database/thread-summaries";
@@ -207,6 +220,14 @@ export class OpenBotDatabase {
     return this.#conversations.readConversation(agentId, threadId);
   }
 
+  readTurnConversation(agentId: string, threadId: string, turnId: string): ConversationSnapshot {
+    return this.#conversations.readTurnConversation(agentId, threadId, turnId);
+  }
+
+  readLatestTurnId(turnIds: string[]): string | null {
+    return this.#conversations.readLatestTurnId(turnIds);
+  }
+
   readTurnAssistantMessages(agentId: string, turnId: string): ConversationMessage[] {
     return this.#conversations.readTurnAssistantMessages(agentId, turnId);
   }
@@ -223,11 +244,29 @@ export class OpenBotDatabase {
     return this.#conversations.readConversationRevision(agentId, threadId);
   }
 
+  reserveConversationRevision(): number {
+    return this.#core.reserveSequence();
+  }
+
+  threadMessageChangeSequence(threadId: string): number | null {
+    return this.#conversations.threadMessageChangeSequence(threadId);
+  }
+
   readConversationRuntime(
     agentId: string,
     threadId: string | null,
   ): { activeTurnId: string | null; latestMessage: ConversationMessage | null } {
     return this.#conversations.readConversationRuntime(agentId, threadId);
+  }
+
+  readTurnMessagesOfItemType(
+    agentId: string,
+    threadId: string,
+    turnId: string,
+    itemType: string,
+    limit: number,
+  ): ConversationMessage[] {
+    return this.#conversations.readTurnMessagesOfItemType(agentId, threadId, turnId, itemType, limit);
   }
 
   readAgentHistory(agentId: string, threadId: string, selection: AgentHistorySelection) {
@@ -288,18 +327,49 @@ export class OpenBotDatabase {
     return this.#conversations.supportedConversationCursor(threadId, throughMessageId, options);
   }
 
+  prepareMessageSearch(
+    query: string,
+    agentId?: string,
+    cursor?: string,
+    requestedLimit = 100,
+    includeSideThreads = false,
+    excludedAgentIds: ReadonlySet<string> = new Set(),
+  ): MessageSearchPlan | null {
+    return this.#conversations.prepareMessageSearch(
+      query,
+      agentId,
+      cursor,
+      requestedLimit,
+      includeSideThreads,
+      excludedAgentIds,
+    );
+  }
+
   searchConversationMessages(
     query: string,
     agentId?: string,
     cursor?: string,
     requestedLimit = 100,
     includeSideThreads = false,
+    excludedAgentIds: ReadonlySet<string> = new Set(),
   ): ConversationSearchPage {
-    return this.#conversations.searchConversationMessages(query, agentId, cursor, requestedLimit, includeSideThreads);
+    return this.#conversations.searchConversationMessages(
+      query,
+      agentId,
+      cursor,
+      requestedLimit,
+      includeSideThreads,
+      excludedAgentIds,
+    );
   }
 
-  searchConversationFiles(query: string, cursor?: string, requestedLimit = 50): ConversationFileSearchPage {
-    return this.#conversations.searchConversationFiles(query, cursor, requestedLimit);
+  searchConversationFiles(
+    query: string,
+    cursor?: string,
+    requestedLimit = 50,
+    excludedAgentIds: ReadonlySet<string> = new Set(),
+  ): ConversationFileSearchPage {
+    return this.#conversations.searchConversationFiles(query, cursor, requestedLimit, excludedAgentIds);
   }
 
   readSentMessageStats(): SentMessageStats {
@@ -312,11 +382,17 @@ export class OpenBotDatabase {
     payload: unknown = {},
     commandId = `conversation:${eventType}:${randomUUID()}`,
   ): ConversationSnapshot {
-    return this.#conversationWrites.persistConversation(snapshot, eventType, payload, commandId);
+    return perfTimed("db.persistConversation", () =>
+      this.#conversationWrites.persistConversation(snapshot, eventType, payload, commandId),
+    );
+  }
+
+  keepNewMessagesAfterStored(threadId: string, messages: readonly ConversationMessage[]): void {
+    keepNewMessagesAfterStored(this.connection, threadId, messages);
   }
 
   persistStreamingMessage(input: StreamingMessageWrite): number {
-    return this.#conversationWrites.persistStreamingMessage(input);
+    return perfTimed("db.persistStreamingMessage", () => this.#conversationWrites.persistStreamingMessage(input));
   }
 
   persistStreamingMessages(inputs: readonly StreamingMessageWrite[]): StreamingMessageResult[] {
@@ -345,8 +421,12 @@ export class OpenBotDatabase {
     return this.#conversationWrites.appendConversationMessage(input);
   }
 
-  changedConversationMessages(threadId: string, messages: readonly ConversationMessage[]): ConversationMessage[] {
-    return this.#conversationWrites.changedConversationMessages(threadId, messages);
+  changedConversationMessages(
+    threadId: string,
+    messages: readonly ConversationMessage[],
+    known?: ReadonlyMap<string, ConversationMessage>,
+  ): ConversationMessage[] {
+    return this.#conversationWrites.changedConversationMessages(threadId, messages, known);
   }
 
   persistConversationChanges(input: {
@@ -669,6 +749,22 @@ export class OpenBotDatabase {
 
   readMailboxState(): unknown | null {
     return this.#mailbox.readMailboxState();
+  }
+
+  pruneRetention(): RetentionPruneResult {
+    return pruneDatabaseRetention(this.#core);
+  }
+
+  pruneRetentionBatch(cursor: RetentionPruneCursor): RetentionPruneBatch {
+    return pruneDatabaseRetentionBatch(this.#core, cursor);
+  }
+
+  backfillMessageSearchBatch(batchSize?: number): number {
+    return this.#conversations.backfillMessageSearchBatch(batchSize);
+  }
+
+  isMessageSearchReady(): boolean {
+    return this.#conversations.isMessageSearchReady();
   }
 }
 
