@@ -13,6 +13,8 @@ import { reportMobileNotification } from "@/features/analytics/failure-reports";
 import { useMobileSession } from "@/features/auth/context/mobile-session-context";
 import { ChannelHistoryRefreshError } from "@/features/channels/model/channel-store";
 import { donateShareTarget } from "@/features/share/model/share-extension";
+import { supportLog } from "@/features/support/model/support-log";
+import { useVoiceCall, voiceCallRunsInBackground } from "@/features/voice/model/voice-call";
 import {
   useMobileWorkspaceReader,
   useMobileWorkspaceSelector,
@@ -20,6 +22,7 @@ import {
 import { withUploadCancel } from "@/features/workspace/model/upload-cancels";
 import type { MobileWorkspaceContextValue } from "@/features/workspace/model/workspace-types";
 import { currentText } from "@/shared/lib/text";
+import { useAppForeground } from "@/shared/lib/use-app-foreground";
 import type { OutboxMessage } from "../model/outbox";
 import { createOutboxFiles } from "../model/outbox-files";
 import {
@@ -52,7 +55,28 @@ function createAccountOutbox(scope: string | null): AccountOutbox {
       const { t, errorMessage } = currentText();
       return errorMessage(error, t("mobile.chat.outbox.failed"));
     },
-    reportFailure: (error) => reportMobileNotification({ code: classifyFailure(error) }, "turn", "banner"),
+    reportFailure: (error, message) => {
+      const code = classifyFailure(error);
+      const errorName = error instanceof Error ? error.name : typeof error;
+      const bytes = message.files.reduce((total, file) => total + file.size, 0);
+      supportLog.add(
+        "warn",
+        "app",
+        `Chat message not sent: ${code}, ${errorName}, ${message.files.length} files, ${bytes} bytes`,
+      );
+      reportMobileNotification({ code }, "turn", "banner");
+    },
+    discardUploads: (message, ids) => {
+      const current = workspace.current?.();
+      if (!current) return;
+      const { target } = message;
+      for (const id of ids)
+        void (
+          target.kind === "agent"
+            ? current.discardAttachment(target.agentId, id, target.serverId)
+            : current.channelStore.discard(target.serverId, id)
+        ).catch(() => undefined);
+    },
     randomId: Crypto.randomUUID,
   });
   return { store, workspace };
@@ -82,7 +106,16 @@ export function OutboxProvider({ children }: PropsWithChildren) {
       .sort()
       .join("\n"),
   );
-  const online = useMemo(() => new Set(onlineKey ? onlineKey.split("\n") : []), [onlineKey]);
+  const foreground = useAppForeground();
+  const callServerId = useVoiceCall((state) =>
+    voiceCallRunsInBackground && state.live?.open ? (state.request?.target.serverId ?? null) : null,
+  );
+  const online = useMemo(() => {
+    if (!onlineKey) return NO_SERVERS;
+    const servers = onlineKey.split("\n");
+    if (foreground) return new Set(servers);
+    return callServerId && servers.includes(callServerId) ? new Set([callServerId]) : NO_SERVERS;
+  }, [foreground, onlineKey, callServerId]);
   useEffect(() => {
     void store.load();
   }, [store]);
@@ -106,7 +139,13 @@ async function deliverOutboxMessage(
   delivery: OutboxDelivery,
 ): Promise<OutboxDeliveryResult> {
   const { target } = message;
-  const control = { cancelled: delivery.cancelled, progress: delivery.progress, fileProgress: delivery.fileProgress };
+  const control = {
+    cancelled: delivery.cancelled,
+    progress: delivery.progress,
+    fileProgress: delivery.fileProgress,
+    uploaded: delivery.uploaded,
+    keepUploaded: delivery.keepUploaded,
+  };
   if (target.kind === "agent") {
     const repeatSafe = workspace.canRetryMessage(target.serverId);
     const messageId = await uploadChatAttachments(delivery.files, {

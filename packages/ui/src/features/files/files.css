@@ -150,12 +150,11 @@
 }
 
 .storage-message-icon {
-  width: 18px;
-  height: 18px;
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
   flex: 0 0 auto;
   margin-top: 1px;
   color: var(--openbot-text-muted);
-  stroke-width: var(--openbot-icon-stroke-lg);
 }
 
 .storage-message[role="alert"] .storage-message-icon {
@@ -298,7 +297,6 @@
   height: 16px;
   flex: 0 0 auto;
   color: var(--openbot-text-dim);
-  stroke-width: var(--openbot-icon-stroke);
 }
 
 .storage-row-chevron:dir(rtl) {
@@ -366,7 +364,6 @@
   height: 14px;
   color: var(--openbot-text-muted);
   pointer-events: none;
-  stroke-width: var(--openbot-icon-stroke);
   transform: translateY(-50%);
 }
 
@@ -476,7 +473,6 @@
   width: 20px;
   height: 20px;
   color: var(--openbot-danger-text);
-  stroke-width: var(--openbot-icon-stroke-lg);
 }
 
 .file-list-message-title {
@@ -619,14 +615,12 @@
 .file-row-menu-trigger > svg {
   width: var(--openbot-icon-md);
   height: var(--openbot-icon-md);
-  stroke-width: var(--openbot-icon-stroke);
 }
 
 .files-button-icon {
   width: var(--openbot-icon-sm);
   height: var(--openbot-icon-sm);
   flex: 0 0 auto;
-  stroke-width: var(--openbot-icon-stroke);
 }
 
 .agent-files-view {
@@ -1044,17 +1038,28 @@
 }
 
 .library-grid {
+  gap: var(--openbot-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
-  columns: 4 220px;
-  column-gap: var(--openbot-space-2);
+}
+
+.library-grid[data-layout="mosaic"] {
+  position: relative;
+  flex-shrink: 0;
+  height: var(--library-mosaic-height, auto);
 }
 
 .library-tile {
   position: relative;
-  margin-bottom: var(--openbot-space-2);
-  break-inside: avoid;
+  min-width: 0;
+}
+
+.library-grid[data-layout="mosaic"] > .library-tile {
+  position: absolute;
+  top: var(--library-tile-y, 0);
+  inset-inline-start: var(--library-tile-x, 0);
+  width: var(--library-tile-width, 100%);
 }
 
 .ui-button.library-picture,
@@ -1146,7 +1151,6 @@
 .file-select-mark svg {
   width: var(--openbot-icon-xs);
   height: var(--openbot-icon-xs);
-  stroke-width: 2.5;
 }
 
 .file-row[data-selected] {
@@ -1350,6 +1354,17 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.library-side-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--openbot-space-1);
+}
+
+.library-side-skeleton {
+  height: 28px;
+  border-radius: var(--openbot-radius-md);
 }
 
 .library-row {
@@ -2136,12 +2151,6 @@ html:not(.library-dragging)
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: var(--openbot-space-3) var(--openbot-space-2);
-  columns: auto;
-}
-
-.library-grid[data-layout="grid"] > .library-tile {
-  min-width: 0;
-  margin-bottom: 0;
 }
 
 .library-tile .ui-button.library-folder-tile-main {
@@ -2256,4 +2265,9 @@ html:not(.library-dragging)
     overflow-x: auto;
     scrollbar-width: none;
   }
+}
+
+.conversation-files-workspace {
+  margin-bottom: var(--openbot-space-2);
+  padding: 0;
 }

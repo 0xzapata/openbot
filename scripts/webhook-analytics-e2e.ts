@@ -131,6 +131,7 @@ const routineRuns = () => sent.filter((event) => event.name === "system_routine_
 const unused = () => Effect.die(new Error("Not used by this check."));
 const browser: AgentBrowserHost = {
   listTabs: () => [],
+  toolCanUseTab: () => false,
   beginTakeover: unused,
   endTakeover: () => {},
   resolveUploadTarget: unused,
@@ -206,6 +207,8 @@ const events = new HostEventsService({
     setAccountActive: () => {},
     refresh: () => {},
     ensureHost: () => Effect.void,
+    removed: () => false,
+    connectAgain: () => Effect.void,
     registerRoute: (routeId) => Effect.succeed(`${RELAY_ORIGIN}/v1/webhooks/${routeId}`),
     revokeRoute: () => Effect.void,
   },

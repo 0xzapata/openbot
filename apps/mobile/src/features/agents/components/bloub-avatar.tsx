@@ -3,13 +3,14 @@ import { type AvatarMood, avatarMoodIsBusy, avatarMoodPresentation } from "@open
 import type { AvatarColor, AvatarHue } from "@openbot/contracts/ipc";
 import { Canvas, Picture } from "@shopify/react-native-skia";
 import { Image } from "expo-image";
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { PixelRatio, View } from "react-native";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PixelRatio, StyleSheet, View } from "react-native";
 import Animated, {
   convertToRGBA,
   type DerivedValue,
   Easing,
   ReduceMotion,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -51,6 +52,7 @@ interface BloubAvatarProps extends AgentPhotoProps {
   animateIdle?: boolean;
   paused?: boolean;
   rings?: boolean;
+  thinkingDots?: boolean;
 }
 
 type PlushTransition = "pop" | "cut";
@@ -80,6 +82,7 @@ function LiveBloubAvatar({
   animateIdle = true,
   paused = false,
   rings = false,
+  thinkingDots = true,
   activityMood,
 }: BloubAvatarProps & { activityMood: AvatarMood }) {
   const serverId = useMobileWorkspaceSelector(
@@ -100,6 +103,7 @@ function LiveBloubAvatar({
       animateIdle={animateIdle}
       paused={paused}
       rings={rings}
+      thinkingDots={thinkingDots}
       disconnected={disconnected}
       mood={disconnected ? "idle" : activityMood}
     />
@@ -128,6 +132,7 @@ export const BloubAvatarPreview = memo(function BloubAvatarPreview(
         color={props.color ?? null}
         size={size}
         mood={props.mood}
+        thinkingDots={props.thinkingDots}
         animateIdle={props.animateIdle}
         paused={props.paused}
         disconnected={props.disconnected}
@@ -143,6 +148,7 @@ const PlushAvatar = memo(function PlushAvatar({
   color,
   size,
   mood = "idle",
+  thinkingDots = true,
   animateIdle = true,
   paused = false,
   disconnected = false,
@@ -153,6 +159,7 @@ const PlushAvatar = memo(function PlushAvatar({
   color: AvatarColor | null;
   size: number;
   mood?: AvatarMood;
+  thinkingDots?: boolean;
   animateIdle?: boolean;
   paused?: boolean;
   disconnected?: boolean;
@@ -166,6 +173,18 @@ const PlushAvatar = memo(function PlushAvatar({
   if (animate && !live) setLive(true);
   const { shown, style: popStyle } = usePlushPop(seed, hue, color, transition === "pop" && facesMove);
   const appearance = useConnectionAppearance(disconnected);
+  const [saturated, setSaturated] = useState(!disconnected);
+  useAnimatedReaction(
+    () => appearance.get().saturation >= 1,
+    (full, previous) => {
+      if (full !== previous) scheduleOnRN(setSaturated, full);
+    },
+  );
+  const settling = live && !wantsMotion && !disconnected;
+  const [stillShown, setStillShown] = useState(false);
+  const showStill = useCallback(() => setStillShown(true), []);
+  if (!settling && stillShown) setStillShown(false);
+  if (settling && stillShown && saturated) setLive(false);
   const appearanceStyle = useAnimatedStyle(() => ({ opacity: appearance.get().opacity }));
   const saturation = useDerivedValue(() => appearance.get().saturation);
   const drawn = size * PLUSH_BODY_SCALE;
@@ -176,9 +195,11 @@ const PlushAvatar = memo(function PlushAvatar({
       hue={shown.hue}
       color={shown.color}
       mood={mood}
+      thinkingDots={thinkingDots}
       size={drawn}
       pixels={pixels}
       saturation={disconnected ? DISCONNECTED_APPEARANCE.saturation : 1}
+      onDisplay={settling ? showStill : undefined}
     />
   );
   return (
@@ -193,20 +214,24 @@ const PlushAvatar = memo(function PlushAvatar({
           <FlatBreath amount={animate ? avatarMoodPresentation(mood).breathe : 0} size={drawn}>
             {picture}
           </FlatBreath>
-        ) : live ? (
-          <PlushCanvas
-            seed={shown.seed}
-            hue={shown.hue}
-            color={shown.color}
-            mood={mood}
-            size={drawn}
-            pixels={pixels}
-            animate={animate}
-            saturation={saturation}
-            fallback={picture}
-          />
         ) : (
-          picture
+          <>
+            {settling || !live ? <View style={StyleSheet.absoluteFill}>{picture}</View> : null}
+            {live ? (
+              <PlushCanvas
+                seed={shown.seed}
+                hue={shown.hue}
+                color={shown.color}
+                mood={mood}
+                thinkingDots={thinkingDots}
+                size={drawn}
+                pixels={pixels}
+                animate={animate}
+                saturation={saturation}
+                fallback={picture}
+              />
+            ) : null}
+          </>
         )}
       </Animated.View>
     </Animated.View>
@@ -297,6 +322,7 @@ function PlushCanvas({
   hue,
   color,
   mood,
+  thinkingDots,
   size,
   pixels,
   animate,
@@ -307,13 +333,14 @@ function PlushCanvas({
   hue: AvatarHue | null;
   color: AvatarColor | null;
   mood: AvatarMood;
+  thinkingDots: boolean;
   size: number;
   pixels: number;
   animate: boolean;
   saturation: DerivedValue<number>;
   fallback: ReactNode;
 }) {
-  const geometry = useMemo(() => plushGeometry(seed, mood), [seed, mood]);
+  const geometry = useMemo(() => plushGeometry(seed, mood, thinkingDots), [seed, mood, thinkingDots]);
   const art = usePlushArt(seed, hue, color, pixels);
   const frame = usePlushFrame(geometry, animate && art !== null);
   const picture = useDerivedValue(() => recordPlush(frame.get(), art, size, saturation.get()));
@@ -329,17 +356,17 @@ function usePlushPicture(spec: PlushPictureSpec): string | null {
   const name = plushPictureName(spec);
   const known = savedPlushPicture(spec);
   const [loaded, setLoaded] = useState<{ name: string; uri: string } | null>(null);
-  const { seed, hue, color, mood, pixels, saturation } = spec;
+  const { seed, hue, color, mood, thinkingDots, pixels, saturation } = spec;
   useEffect(() => {
     if (known) return;
     let current = true;
-    void loadPlushPicture({ seed, hue, color, mood, pixels, saturation }).then((uri) => {
+    void loadPlushPicture({ seed, hue, color, mood, thinkingDots, pixels, saturation }).then((uri) => {
       if (current && uri) setLoaded({ name, uri });
     });
     return () => {
       current = false;
     };
-  }, [color, hue, known, mood, name, pixels, saturation, seed]);
+  }, [color, hue, known, mood, name, pixels, saturation, seed, thinkingDots]);
   return known ?? (loaded?.name === name ? loaded.uri : null);
 }
 
@@ -348,12 +375,14 @@ function PlushPicture({
   hue,
   color,
   mood,
+  thinkingDots,
   size,
   pixels,
   saturation,
   crossfade = false,
-}: PlushPictureSpec & { size: number; crossfade?: boolean }) {
-  const drawn = usePlushPicture({ seed, hue, color, mood, pixels, saturation });
+  onDisplay,
+}: PlushPictureSpec & { size: number; crossfade?: boolean; onDisplay?: () => void }) {
+  const drawn = usePlushPicture({ seed, hue, color, mood, thinkingDots, pixels, saturation });
   const identity = `${seed}|${hue ?? ""}|${color ?? ""}`;
   const last = useRef<{ identity: string; uri: string } | null>(null);
   if (drawn) last.current = { identity, uri: drawn };
@@ -365,6 +394,7 @@ function PlushPicture({
       recyclingKey={identity}
       cachePolicy="memory"
       transition={crossfade ? 150 : 0}
+      onDisplay={onDisplay}
       style={{ width: size, height: size }}
     />
   );

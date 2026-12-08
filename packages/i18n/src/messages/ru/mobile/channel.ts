@@ -48,6 +48,9 @@ export const messages = {
   "mobile.channel.chat.deletedNotice": "Канал удалён. Только просмотр.",
   "mobile.channel.chat.waitBusy": "Ожидание — {name} работает в канале {channel}",
   "mobile.channel.chat.waitFull": "Ожидание — {name} начнёт, когда завершится одна из текущих задач",
+  "mobile.channel.chat.waitPlace": "Ожидание — {name} начнёт, когда освободится место. Сейчас работают: {working}",
+  "mobile.channel.chat.waitFolder": "Ожидание — сначала папку {folder} использует {holder}, затем {name}",
+  "mobile.channel.chat.waitBrowser": "Ожидание — сначала браузер использует {holder}, затем {name}",
   "mobile.channel.records.connect": "Подключитесь к серверу, чтобы изменять этот канал.",
   "mobile.channel.records.loadFailed": "Не удалось загрузить настройки канала.",
   "mobile.channel.records.gone": "Этот элемент больше недоступен.",
@@ -83,6 +86,9 @@ export const messages = {
   "mobile.channel.form.deselectAll": "Снять выбор",
   "mobile.channel.form.memories": "Память",
   "mobile.channel.form.routines": "Регулярные задачи",
+  "mobile.channel.folders.description":
+    "Все участники канала {channel} могут изменять файлы и выполнять команды в этих папках.",
+  "mobile.channel.folders.removeBody": "Участники канала {channel} больше не могут изменять файлы в {folder}",
   "mobile.channel.form.deleteTitle": "Удалить канал?",
   "mobile.channel.form.deleteBody":
     "Канал будет остановлен. Его история останется в разделе «Удалённые каналы» только для просмотра. Оттуда канал можно восстановить. Агенты-участники сохранятся.",

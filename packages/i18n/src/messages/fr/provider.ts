@@ -67,6 +67,7 @@ export const messages = {
   "provider.aria.install": "Installer {name}",
   "provider.aria.signIn": "Se connecter à {name}",
   "provider.aria.codeFallback": "Se connecter à {name} avec un code",
+  "provider.aria.addressFallback": "Coller l’adresse de connexion pour {name}",
   "provider.aria.moreActions": "Autres actions pour {name}",
 
   "provider.aria.use": "Utiliser {name} dans OpenBot",
@@ -94,10 +95,15 @@ export const messages = {
   "provider.codeLogin.pasteExpiresIn": "En attente. Cette connexion s’arrête dans {time}.",
   "provider.codeLogin.linkTitle": "Connectez-vous à {name} sur un autre appareil",
   "provider.codeLogin.pageTitle": "Se connecter à {name}",
+  "provider.codeLogin.addressDescription":
+    "Terminez la connexion dans votre navigateur. Cette fenêtre se ferme quand la connexion est terminée.",
   "provider.codeLogin.pageDescription": "Cette page est ouverte dans le navigateur de {host}. Connectez-vous ici.",
   "provider.codeLogin.relayStarting": "Démarrage de la connexion à {name} sur {host}…",
   "provider.codeLogin.pageOpening": "Ouverture de la page de connexion de {name} sur {host}…",
   "provider.codeLogin.linkStep": "Connectez-vous à {name}. OpenBot continue tout seul.",
+  "provider.codeLogin.thisComputerDescription":
+    "Ouvrez ce lien dans un navigateur sur cet ordinateur. OpenBot attend ici.",
+  "provider.codeLogin.copyLink": "Copier le lien",
   "provider.codeLogin.chatgptDeviceSetting":
     "Dans ChatGPT sur un ordinateur, ouvrez les paramètres de sécurité et activez la connexion par code d’appareil pour Codex. Pour un compte professionnel, l’administrateur de votre espace de travail l’active.",
   "provider.useApp.title": "Connectez {name} dans l’app OpenBot",
@@ -119,11 +125,14 @@ export const messages = {
   "provider.picker.download": "Téléchargement de {name}",
   "provider.picker.search": "Rechercher des modèles",
   "provider.picker.noMatches": "Aucun modèle ne correspond à votre recherche.",
+  "provider.picker.openrouterNoMatches":
+    "Aucun modèle ne correspond à votre recherche. Vos réglages de confidentialité, de fournisseurs et de garde-fous sur openrouter.ai peuvent masquer des modèles de cette liste.",
   "provider.picker.workspaceOnlyUnavailable":
     "Ces modèles ne fonctionnent pas avec « Espace de travail seul » sous Windows et Linux. Pour les utiliser, modifiez « Accès » dans les réglages de l’agent.",
   "provider.picker.olderModels": "Modèles plus anciens",
   "provider.picker.olderModelsList": "Modèles {name} plus anciens",
-  "provider.picker.noModels": "Aucun modèle n’est disponible chez {name}.",
+  "provider.picker.noModels":
+    "Aucun modèle {name} ne s’affiche ici. S’ils sont désactivés, un admin peut les activer dans Réglages du serveur > Fournisseurs > {name} > Modèles.",
   "provider.picker.endpointModelsInCustom":
     "{name} exécute vos points de terminaison personnalisés. Leurs modèles sont dans l’onglet Personnalisé.",
   "provider.picker.showCustomModels": "Voir les modèles",
@@ -144,6 +153,7 @@ export const messages = {
   "provider.picker.effort": "Effort",
   "provider.picker.effortLabel": "Effort de raisonnement de l’agent",
   "provider.picker.effortFixed": "{effort}, fixé par {provider}",
+  "provider.picker.effortLimited": "Vos paramètres Claude ou votre organisation limitent l’effort à {effort}.",
   "provider.picker.fast": "Rapide",
   "provider.picker.fastText": "Réponses plus rapides, utilisation accrue",
   "provider.picker.speed": "Vitesse",
@@ -183,6 +193,18 @@ export const messages = {
   "provider.claudeKey.description":
     "Enregistrez une clé API Anthropic sur l'hôte. Anthropic facture chaque requête au crédit API de la clé, pas à votre forfait Claude. Pour l'utiliser pour un agent, sélectionnez le compte « Clé API » dans le menu des modèles de l'agent. Si Claude n'est pas connecté, tous les agents utilisent la clé.",
   "provider.claudeKey.label": "Clé d’API Anthropic",
+  "provider.codexAccountKey.description":
+    "Codex enregistre la clé sur cet ordinateur pour ce compte uniquement. OpenAI facture chaque requête à la clé, pas à un forfait ChatGPT. Vos autres comptes ne changent pas.",
+  "provider.codexAccountKey.descriptionHost":
+    "Codex enregistre la clé sur l’hôte pour ce compte uniquement. OpenAI facture chaque requête à la clé, pas à un forfait ChatGPT. Vos autres comptes ne changent pas.",
+  "provider.claudeAccountKey.description":
+    "Claude enregistre la clé sur cet ordinateur pour ce compte uniquement. Anthropic facture chaque requête à la clé, pas à un forfait Claude. Vos autres comptes ne changent pas.",
+  "provider.claudeAccountKey.descriptionHost":
+    "Claude enregistre la clé sur l’hôte pour ce compte uniquement. Anthropic facture chaque requête à la clé, pas à un forfait Claude. Vos autres comptes ne changent pas.",
+  "provider.geminiAccountKey.description":
+    "Gemini enregistre la clé sur cet ordinateur pour ce compte uniquement. Google facture chaque requête à la clé, pas à un forfait Google AI. Vos autres comptes ne changent pas.",
+  "provider.geminiAccountKey.descriptionHost":
+    "Gemini enregistre la clé sur l’hôte pour ce compte uniquement. Google facture chaque requête à la clé, pas à un forfait Google AI. Vos autres comptes ne changent pas.",
   "provider.cursorKey.title": "Clé d’API Cursor",
   "provider.cursorKey.description":
     "Chaque compte Cursor après le premier utilise une clé d’API. Créez une clé dans le tableau de bord Cursor, sous Integrations, puis collez-la ici. La clé est enregistrée sur cet ordinateur.",
@@ -223,11 +245,14 @@ export const messages = {
   "provider.account.add": "Ajouter un compte",
   "provider.account.addLabel": "Ajouter un autre compte {name}",
   "provider.account.addWithCode": "Ajouter un compte par code",
+  "provider.account.addWithKey": "Ajouter un compte par clé d’API",
   "provider.account.count": { one: "{count} compte", other: "{count} comptes" },
   "provider.account.numbered": "Compte {number}",
+  "provider.account.apiKeyNumbered": "Clé API {number}",
   "provider.account.apiKey": "Clé API",
   "provider.account.listLabel": "Comptes {name}",
   "provider.account.usedBy": "Utilisé par {agents}",
+  "provider.account.sameEmail": "Même e-mail que {name}",
   "provider.account.failed": "Échec de la connexion",
   "provider.account.moreActions": "Autres actions pour {name}",
   "provider.account.renameLabel": "Nom de {name}",
@@ -253,6 +278,11 @@ export const messages = {
   "provider.account.pool": "Regrouper les comptes",
   "provider.account.poolDescription":
     "Les agents utilisent un compte jusqu’à ce qu’il approche d’une limite d’usage, puis le compte dont la limite se réinitialise en premier.",
+  "provider.account.poolStrategy": "Utiliser les comptes",
+  "provider.account.poolFillFirst": "Remplir d’abord",
+  "provider.account.poolSpread": "Répartir",
+  "provider.account.poolSpreadDescription":
+    "Les agents se répartissent sur les comptes qui ont le plus d’usage restant. Un agent change de compte seulement quand un autre compte a beaucoup plus de marge.",
   "provider.account.inUse": "Utilisé",
   "provider.account.notInPool": "Hors du groupe",
   "provider.account.leaveOutOfPool": "Retirer du groupe",
@@ -268,6 +298,8 @@ export const messages = {
   "provider.settings.disconnectHost": "OpenBot déconnecte {provider} sur le serveur.",
   "provider.settings.geminiKeyReplacesAccount":
     "Une clé API Gemini enregistrée est utilisée à la place d'une connexion Google. Pour utiliser un abonnement Google et ses modèles, supprimez la clé.",
+  "provider.settings.museKeyInUse":
+    "Muse utilise cette clé, pas votre connexion. Pour utiliser votre connexion, supprimez la clé.",
   "provider.settings.versionInstalledByUser": "{version} · installée par vous",
   "provider.settings.versionDownloaded": "{version} · téléchargée par OpenBot",
   "provider.settings.otherVersionInstalledByUser": "Non utilisée : {version} · installée par vous",
@@ -279,10 +311,14 @@ export const messages = {
   "provider.settings.cache": "Cache",
   "provider.settings.promptCache": "Cache de prompt",
   "provider.settings.promptCacheDescription":
-    "Durée pendant laquelle Claude garde le contexte d’un agent en cache entre les tours.",
+    "Durée pendant laquelle Claude et Pi gardent le contexte d’un agent en cache entre les tours.",
   "provider.settings.promptCacheHour": "1 heure",
-  "provider.settings.promptCacheDefault": "Défaut de Claude Code",
+  "provider.settings.promptCacheDefault": "Valeur par défaut du fournisseur",
   "provider.settings.promptCacheLoadFailed": "Impossible de charger la durée du cache de prompt de ce serveur.",
+  "provider.settings.cacheExpiryCompaction": "Compacter avant l’expiration du cache",
+  "provider.settings.cacheExpiryCompactionDescription":
+    "Quand une discussion avec 100K jetons de contexte ou plus est inactive avec un cache d’1 heure, l’agent compacte le contexte avant l’expiration du cache. Le message suivant ne relit alors pas tout le contexte sans cache.",
+  "provider.settings.cacheExpiryCompactionLoadFailed": "Impossible de charger le réglage de compactage de ce serveur.",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "Utiliser ma configuration Claude Code",
   "provider.settings.claudeUserSetupDescription":
@@ -294,7 +330,10 @@ export const messages = {
   "provider.settings.compactWindow": "Compacter les chats à",
   "provider.settings.compactWindowDescription":
     "Claude Code résume les anciens tours d’un chat quand le chat atteint cette taille. Plus bas garde des tours rapides et économiques. Plus haut garde plus de détails. Un modèle avec une fenêtre plus petite compacte à sa propre limite.",
+  "provider.settings.compactWindowOpenBotDescription":
+    "OpenBot résume les anciens tours d’un chat quand le chat atteint cette taille. Plus bas garde des tours rapides et économiques. Plus haut garde plus de détails. Un modèle avec une fenêtre plus petite compacte à sa propre limite.",
   "provider.settings.compactWindowDefault": "Défaut de Claude Code",
+  "provider.settings.compactWindowModelLimit": "Limite du modèle",
   "provider.settings.compactWindowTokens": "{size} jetons",
   "provider.settings.compactWindowLoadFailed": "Impossible de charger la taille de compactage de ce serveur.",
   "provider.settings.environment": "Environnement",
@@ -340,4 +379,5 @@ export const messages = {
   "provider.settings.removeDownloadFailed": "Impossible de supprimer le téléchargement.",
   "provider.settings.disconnectLocalOnly":
     "OpenBot déconnecte {provider} sur cet ordinateur. La CLI {provider} de votre terminal garde sa propre connexion.",
+  "provider.settings.updateAll": "Tout mettre à jour",
 } as const satisfies PartialTranslation<typeof source>;

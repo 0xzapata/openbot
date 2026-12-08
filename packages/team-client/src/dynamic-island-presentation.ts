@@ -47,6 +47,7 @@ export interface DynamicIslandPresentationInput {
   pendingPrompts: Record<string, PromptEvent | BrowserTakeoverEvent | undefined>;
   pendingApprovals: Record<string, AgentApproval | undefined>;
   failedTurns: Record<string, string | undefined>;
+  quietAgentIds?: ReadonlySet<string>;
 }
 
 export interface DynamicIslandAgentSource {
@@ -88,7 +89,7 @@ function islandCount(count: number): number {
 }
 
 export function countDynamicIslandAttention(input: DynamicIslandPresentationInput, text: DynamicIslandText): number {
-  const visibleAgents = input.agents.filter((agent) => agent.notifications);
+  const visibleAgents = shownAgents(input);
   return collectAttention(input, new Map(visibleAgents.map((agent) => [agent.id, agent])), text).length;
 }
 
@@ -96,7 +97,7 @@ export function createDynamicIslandPresentation(
   input: DynamicIslandPresentationInput,
   text: DynamicIslandText,
 ): DynamicIslandPresentation {
-  const visibleAgents = input.agents.filter((agent) => agent.notifications);
+  const visibleAgents = shownAgents(input);
   const agentsById = new Map(visibleAgents.map((agent) => [agent.id, agent]));
   const attentionItems = collectAttention(input, agentsById, text).sort(
     (left, right) => presentationPriority(left.mode) - presentationPriority(right.mode),
@@ -144,6 +145,10 @@ export function createDynamicIslandPresentation(
     };
   }
   return { serverId: input.serverId, mode: "idle" };
+}
+
+function shownAgents(input: DynamicIslandPresentationInput): DynamicIslandAgentSource[] {
+  return input.agents.filter((agent) => agent.notifications && !input.quietAgentIds?.has(agent.id));
 }
 
 function latestUnreadMessage(input: DynamicIslandPresentationInput, agents: readonly DynamicIslandAgentSource[]) {
@@ -287,6 +292,7 @@ function normalizeQuestions(questions: PromptEvent["questions"], text: DynamicIs
     id: normalizeTechnical(question.id, `question-${questionIndex + 1}`, INPUT_LIMITS.identifier),
     header: normalizeRequired(question.header, text.questionHeader, INPUT_LIMITS.promptHeader),
     question: normalizeRequired(question.question, text.questionText, INPUT_LIMITS.promptQuestion),
+    ...questionDetail(question.detail),
     isSecret: question.isSecret,
     options:
       question.options?.slice(0, INPUT_LIMITS.promptOptions).map((option, optionIndex) => {
@@ -302,7 +308,13 @@ function normalizeQuestions(questions: PromptEvent["questions"], text: DynamicIs
           description: normalizeRequired(option.description, displayLabel, INPUT_LIMITS.promptOptionDescription),
         };
       }) ?? null,
+    ...(question.multiSelect ? { multiSelect: true } : {}),
   }));
+}
+
+function questionDetail(detail: string | undefined): { detail?: string } {
+  const text = detail?.trim();
+  return text ? { detail: truncate(text, INPUT_LIMITS.promptQuestion) } : {};
 }
 
 function normalizeTechnical(value: string, fallback: string, length: number): string {
@@ -324,7 +336,7 @@ function approvalTitle(approval: AgentApproval, text: DynamicIslandText) {
   return text.approvalPermissions;
 }
 
-function presentationPriority(mode: DynamicIslandPresentation["mode"]): 0 | 1 | 2 | 3 | 4 | 5 | 6 {
+export function presentationPriority(mode: DynamicIslandPresentation["mode"]): 0 | 1 | 2 | 3 | 4 | 5 | 6 {
   if (mode === "question") return 0;
   if (mode === "approval") return 1;
   if (mode === "takeover") return 2;

@@ -41,7 +41,7 @@ import { usePlatform } from "./platform";
 const FILE_SEARCH_LIMIT = 50;
 
 export function useGlobalSearchSources(open: () => boolean) {
-  const { t } = useText();
+  const { t, sourceText } = useText();
   const platform = usePlatform();
   const channels = useChannels();
   const { agentList, agentSetupOpen, creatingAgent, openAgentSetup, setSettingsRequest } = useAgents();
@@ -61,7 +61,7 @@ export function useGlobalSearchSources(open: () => boolean) {
   };
 
   const searchChannels = createMemo(
-    () => (channels.supported() ? globalSearchChannels(channels.state.channels) : undefined),
+    () => (channels.supported() ? globalSearchChannels(channels.state.channels, sourceText) : undefined),
     { lazy: true },
   );
 
@@ -124,7 +124,7 @@ export function useGlobalSearchSources(open: () => boolean) {
   const actions = createMemo<GlobalSearchAction[]>(
     () => {
       const server = activeServer();
-      const settingsWindow = { platform: platform.appInfo()?.platform, chatWindow: platform.chatWindow !== null };
+      const settingsWindow = { platform: platform.appInfo()?.platform, chatWindow: platform.secondaryWindow };
       const list: GlobalSearchAction[] = [
         {
           id: "new-agent",

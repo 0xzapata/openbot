@@ -20,3 +20,23 @@ export function checkRestartReadiness(input: RestartReadinessInput): RestartRead
   if (input.initializationPending) reasons.push("initialization");
   return { safeToRestart: reasons.length === 0, reasons };
 }
+
+export function withoutOpenQuestions(readiness: RestartReadiness): RestartReadiness {
+  const reasons = readiness.reasons.filter((reason) => reason !== "open-question");
+  return { safeToRestart: reasons.length === 0, reasons };
+}
+
+const BLOCKERS_IGNORED_AFTER_MAXIMUM_WAIT: ReadonlySet<string> = new Set([
+  "client-use",
+  "browser-view",
+  "browser-control",
+  "remote-desktop",
+  "open-question",
+  "initialization",
+]);
+
+export function blockersAfterMaximumWait(reasons: readonly string[], providerOperationPending: boolean): string[] {
+  return reasons.filter((reason) =>
+    reason === "provider-process" ? providerOperationPending : !BLOCKERS_IGNORED_AFTER_MAXIMUM_WAIT.has(reason),
+  );
+}

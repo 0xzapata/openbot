@@ -30,9 +30,11 @@ import { Dynamic, type JSX } from "@solidjs/web";
 import { createMemo, createSignal, createStore, For, Show } from "solid-js";
 import { fileBadge } from "../conversation/AttachmentCards";
 import { attachmentReferenceBadge, attachmentReferenceTone } from "../conversation/AttachmentReference";
+import { createRowWindow, ROW_WINDOW_FROM } from "./file-row-window";
 import {
   FILE_SORTS,
   FILE_TYPE_FILTERS,
+  type FileGroup,
   type FileQuery,
   type FileSort,
   type FileTypeFilter,
@@ -66,6 +68,7 @@ export interface FileListProps {
   folderLabel?: ((file: StoredFileRow) => string | undefined) | undefined;
   rowMenu?: ((file: StoredFileRow) => JSX.Element) | undefined;
   opensFiles?: boolean | undefined;
+  pictureUrl?: ((file: StoredFileRow) => string | null) | undefined;
   onPreview: (file: StoredFileRow) => void;
   onAction: (file: StoredFileRow, action: StoredFileAction) => void | Promise<void>;
 }
@@ -105,6 +108,34 @@ export function FileList(props: FileListProps) {
   const filtered = () => !props.query && (ownQuery.search.trim() !== "" || ownQuery.type !== "all");
   const agentName = (agentId: string | null) =>
     agentId ? (props.agents?.find((agent) => agent.id === agentId)?.name ?? null) : null;
+
+  const usesRowWindow = (group: FileGroup) => !props.selection && !group.label && group.files.length > ROW_WINDOW_FROM;
+  const fileRow = (file: StoredFileRow, groupLabel: () => string) => (
+    <FileRow
+      file={file}
+      agentName={agentName(file.agentId)}
+      folderLabel={props.folderLabel}
+      rowMenu={props.rowMenu}
+      pictureUrl={props.pictureUrl}
+      opensFiles={props.opensFiles !== false}
+      showConversation={props.showConversation !== false && !props.compact}
+      canDelete={props.canDelete === true && file.deletable}
+      selection={props.selection}
+      dateLabel={
+        groupLabel()
+          ? format.date(new Date(file.createdAt), {
+              hour: "numeric",
+              minute: "2-digit",
+            })
+          : fileDayLabel(file.createdAt, now(), t, format)
+      }
+      onPreview={() => props.onPreview(file)}
+      onAction={(action) => {
+        if (action === "delete") setPendingDelete(file);
+        else void props.onAction(file, action);
+      }}
+    />
+  );
 
   const clearFilters = () =>
     setQuery((draft) => {
@@ -174,43 +205,24 @@ export function FileList(props: FileListProps) {
               {format.fileSize(visible().reduce((sum, file) => sum + file.size, 0))}
             </p>
           </Show>
-          <For each={groups()}>
+          <For each={groups()} keyed={(group) => group.key}>
             {(group) => (
               <div class="file-list-group">
-                <Show when={group.label}>
+                <Show when={group().label}>
                   <Dynamic component={props.groupHeadingLevel === 3 ? "h3" : "h4"} class="file-list-group-heading">
-                    {group.label}
+                    {group().label}
                   </Dynamic>
                 </Show>
-                <ul class="file-list-rows">
-                  <For each={group.files}>
-                    {(file) => (
-                      <FileRow
-                        file={file}
-                        agentName={agentName(file.agentId)}
-                        folderLabel={props.folderLabel}
-                        rowMenu={props.rowMenu}
-                        opensFiles={props.opensFiles !== false}
-                        showConversation={props.showConversation !== false && !props.compact}
-                        canDelete={props.canDelete === true && file.deletable}
-                        selection={props.selection}
-                        dateLabel={
-                          group.label
-                            ? format.date(new Date(file.createdAt), {
-                                hour: "numeric",
-                                minute: "2-digit",
-                              })
-                            : fileDayLabel(file.createdAt, now(), t, format)
-                        }
-                        onPreview={() => props.onPreview(file)}
-                        onAction={(action) => {
-                          if (action === "delete") setPendingDelete(file);
-                          else void props.onAction(file, action);
-                        }}
-                      />
-                    )}
-                  </For>
-                </ul>
+                <Show
+                  when={usesRowWindow(group())}
+                  fallback={
+                    <ul class="file-list-rows">
+                      <For each={group().files}>{(file) => fileRow(file, () => group().label)}</For>
+                    </ul>
+                  }
+                >
+                  <FileRowWindow files={group().files} row={(file) => fileRow(file, () => group().label)} />
+                </Show>
               </div>
             )}
           </For>
@@ -389,11 +401,22 @@ export function FileSelectionMark(props: { selected: boolean; class?: string }) 
   );
 }
 
+function FileRowWindow(props: { files: readonly StoredFileRow[]; row: (file: StoredFileRow) => JSX.Element }) {
+  const rows = createRowWindow(() => props.files.length);
+  const shown = createMemo(() => props.files.slice(rows.start(), rows.end()));
+  return (
+    <ul ref={rows.attach} class="file-list-rows" style={{ "padding-block": `${rows.before()}px ${rows.after()}px` }}>
+      <For each={shown()}>{(file) => props.row(file)}</For>
+    </ul>
+  );
+}
+
 function FileRow(props: {
   file: StoredFileRow;
   agentName: string | null;
   folderLabel: ((file: StoredFileRow) => string | undefined) | undefined;
   rowMenu: ((file: StoredFileRow) => JSX.Element) | undefined;
+  pictureUrl: ((file: StoredFileRow) => string | null) | undefined;
   opensFiles: boolean;
   showConversation: boolean;
   canDelete: boolean;
@@ -448,7 +471,7 @@ function FileRow(props: {
         <Show when={selecting()}>
           <FileSelectionMark selected={selected()} />
         </Show>
-        <FileVisual file={props.file} />
+        <FileVisual file={props.file} pictureUrl={props.pictureUrl} />
         <span class="file-row-copy">
           <span class="file-row-name" title={props.file.name}>
             {props.file.name}
@@ -482,7 +505,8 @@ function FileRow(props: {
   );
 }
 
-function FileVisual(props: { file: StoredFileRow }) {
+function FileVisual(props: { file: StoredFileRow; pictureUrl: ((file: StoredFileRow) => string | null) | undefined }) {
+  const source = () => (props.pictureUrl ? props.pictureUrl(props.file) : props.file.previewUrl);
   return (
     <Show
       when={props.file.previewKind === "image" && props.file.previewUrl && props.file.status === "available"}
@@ -498,7 +522,7 @@ function FileVisual(props: { file: StoredFileRow }) {
       }
     >
       <span class="files-file-visual files-file-thumbnail" aria-hidden="true">
-        <img src={props.file.previewUrl ?? ""} alt="" />
+        <img src={source() ?? ""} alt="" loading="lazy" decoding="async" />
       </span>
     </Show>
   );

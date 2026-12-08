@@ -23,19 +23,24 @@ export interface AttachmentMediaSource {
   url(attachmentId: string): string | undefined;
   load(attachment: AttachmentSummary, limit?: "thumbnail" | "generated"): Promise<boolean>;
   thumbnailLimit: number;
+  thumbnailLimitFor?(attachment: AttachmentSummary): number;
   generatedImageLimit: number;
   mediaLimit: number;
+}
+
+export function thumbnailLimitFor(source: AttachmentMediaSource, attachment: AttachmentSummary): number {
+  return source.thumbnailLimitFor?.(attachment) ?? source.thumbnailLimit;
 }
 
 export type AttachmentDownloadState = { phase: "downloading"; received: number; total: number } | { phase: "failed" };
 
 export interface AttachmentDownloads {
   state(attachmentId: string): AttachmentDownloadState | undefined;
-  stop(attachment: AttachmentSummary): void;
+  stop?: ((attachment: AttachmentSummary) => void) | undefined;
   retry(attachment: AttachmentSummary): void;
 }
 
-const REMOTE_PREVIEW_URL = /^openbot-remote-attachment:/;
+export const REMOTE_PREVIEW_URL = /^openbot-remote-attachment:/;
 
 export function AttachmentCards(props: {
   attachments: AttachmentSummary[];
@@ -125,7 +130,7 @@ export function AttachmentCards(props: {
             source &&
             !attachment.previewUrl &&
             attachment.previewKind === "image" &&
-            attachment.size <= source.thumbnailLimit
+            attachment.size <= thumbnailLimitFor(source, attachment)
           )
             void source.load(attachment);
           let card: HTMLDivElement | undefined;
@@ -160,6 +165,7 @@ export function AttachmentCards(props: {
               onPlay={() => started(attachment)}
               onError={() => markUnplayable(attachment)}
               menu={videoMenu()}
+              onDownload={() => props.onAction(attachment, "download")}
             />
           );
           return (
@@ -245,6 +251,17 @@ export function AttachmentCards(props: {
                     </Button>
                   }
                 >
+                  <Match when={!props.downloads?.stop && downloading(attachment)}>
+                    {(state) => (
+                      <span class="attachment-download-progress">
+                        <RadialProgress
+                          class="attachment-download-ring"
+                          value={percent(state())}
+                          aria-label={t("attachment.download", { name: attachment.name })}
+                        />
+                      </span>
+                    )}
+                  </Match>
                   <Match when={downloading(attachment)}>
                     {(state) => (
                       <Button
@@ -255,7 +272,7 @@ export function AttachmentCards(props: {
                           name: attachment.name,
                           percent: String(percent(state())),
                         })}
-                        onClick={() => props.downloads?.stop(attachment)}
+                        onClick={() => props.downloads?.stop?.(attachment)}
                       >
                         <RadialProgress class="attachment-download-ring" value={percent(state())} aria-hidden="true">
                           <Square />

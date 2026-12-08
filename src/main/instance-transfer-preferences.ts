@@ -17,6 +17,7 @@ interface TransferPreferences {
   allowAutomation?: boolean;
   allowNewChat?: boolean;
   quickAcknowledgement?: boolean;
+  memory?: boolean;
   fastMode?: boolean;
   ultrafast?: boolean;
   backupModels?: AgentBackupModels;
@@ -24,6 +25,7 @@ interface TransferPreferences {
   hiddenWorks?: boolean;
   notificationLevel?: ServerNotificationLevel;
   pinned?: boolean;
+  folderPinned?: boolean;
   autoApprove?: boolean;
   apiKeyNames?: string[];
   folderCount?: number;
@@ -36,6 +38,8 @@ export interface TransferPreferencePort {
   setNotificationLevel(agentId: string, level: ServerNotificationLevel): Effect.Effect<unknown, unknown>;
   pinned(agentId: string): boolean;
   pin(agentId: string): Effect.Effect<unknown, unknown>;
+  folderPinned(agentId: string): boolean;
+  folderPin(agentId: string): Effect.Effect<unknown, unknown>;
   autoApproves(agentId: string): boolean;
   setAutoApprove(agentId: string, autoApprove: boolean): Effect.Effect<unknown, unknown>;
   apiKeyNames(agentId: string): Effect.Effect<string[], unknown>;
@@ -58,12 +62,14 @@ export const readPreferences = Effect.fn("InstanceTransfer.readPreferences")(fun
     ...(agent.allowAutomation === undefined ? {} : { allowAutomation: agent.allowAutomation }),
     ...(agent.allowNewChat === undefined ? {} : { allowNewChat: agent.allowNewChat }),
     ...(agent.quickAcknowledgement === undefined ? {} : { quickAcknowledgement: agent.quickAcknowledgement }),
+    ...(agent.memory === false ? { memory: false } : {}),
     ...(agent.fastMode === undefined ? {} : { fastMode: agent.fastMode }),
     ...(agent.ultrafast ? { ultrafast: true } : {}),
     ...(agent.backupModels ? { backupModels: agent.backupModels } : {}),
     ...(agent.hiddenAt ? { hidden: true, hiddenWorks: true } : {}),
     ...(level ? { notificationLevel: level } : {}),
     ...(port.pinned(agent.id) ? { pinned: true } : {}),
+    ...(port.folderPinned(agent.id) ? { folderPinned: true } : {}),
     autoApprove: port.autoApproves(agent.id),
     ...(apiKeyNames.length > 0 ? { apiKeyNames: apiKeyNames.slice(0, API_KEY_NAMES) } : {}),
     ...(agent.additionalFolders?.length ? { folderCount: agent.additionalFolders.length } : {}),
@@ -94,6 +100,7 @@ export const applyPreferences = Effect.fn("InstanceTransfer.applyPreferences")(f
   const update: UpdateAgentInput = { agentId: agent.id };
   if (value.computerUse === false) update.computerUse = false;
   if (typeof value.quickAcknowledgement === "boolean") update.quickAcknowledgement = value.quickAcknowledgement;
+  if (value.memory === false) update.memory = false;
   if (typeof value.fastMode === "boolean") update.fastMode = value.fastMode;
   if (value.fastMode === true && value.ultrafast === true) update.ultrafast = true;
   if (value.allowAutomation === false) update.allowAutomation = false;
@@ -109,6 +116,7 @@ export const applyPreferences = Effect.fn("InstanceTransfer.applyPreferences")(f
     if (isServerNotificationLevel(value.notificationLevel))
       yield* step(port.setNotificationLevel(agent.id, value.notificationLevel));
     if (value.pinned === true) yield* step(port.pin(agent.id));
+    if (value.folderPinned === true) yield* step(port.folderPin(agent.id));
   }
   if (port && value.autoApprove === false && port.autoApproves(agent.id))
     yield* step(port.setAutoApprove(agent.id, false));

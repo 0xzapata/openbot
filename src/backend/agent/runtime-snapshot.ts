@@ -11,10 +11,12 @@ import {
   type AgentSummary,
   CONVERSATION_PLAN_ITEM_TYPE,
   CONVERSATION_SUBAGENTS_ITEM_TYPE,
+  conversationPlanStep,
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
 } from "@openbot/contracts/ipc";
 import type { MailboxStore } from "../mailbox-store";
 import type { OpenBotDatabase } from "../openbot-database";
+import { perfTimed } from "../perf-probe-hooks";
 import type { AttentionRegistry } from "./attention-registry";
 import type { ConversationRuntime } from "./conversation-runtime";
 import type { TurnLifecycle } from "./turn-lifecycle";
@@ -154,7 +156,11 @@ export interface RuntimeSnapshotSources {
   waitsForLimit: (agentId: string) => boolean;
 }
 
-export function buildRuntimeSnapshot({
+export function buildRuntimeSnapshot(sources: RuntimeSnapshotSources): AgentRuntimeSnapshot {
+  return perfTimed("runtime.snapshot", () => buildRuntimeSnapshotNow(sources));
+}
+
+function buildRuntimeSnapshotNow({
   contextStates,
   threadContextStates,
   agents,
@@ -179,6 +185,7 @@ export function buildRuntimeSnapshot({
   const agentIds = new Set(agents.map((agent) => agent.id));
   const activeTurns: AgentRuntimeSnapshot["activeTurns"] = [];
   const latestMessages: AgentRuntimeSnapshot["latestMessages"] = [];
+  const planSteps: NonNullable<AgentRuntimeSnapshot["planSteps"]> = [];
   for (const agent of agents) {
     const live = conversation.loadedSnapshot(agent.id);
     const liveLatest = live?.messages.findLast(
@@ -200,6 +207,9 @@ export function buildRuntimeSnapshot({
     const activeTurnId = live ? live.activeTurnId : persisted.activeTurnId;
     if (activeTurnId && agent.threadId) {
       activeTurns.push({ agentId: agent.id, threadId: agent.threadId, turnId: activeTurnId });
+      const planId = `${activeTurnId}:plan`;
+      const step = conversationPlanStep(live?.messages.find((message) => message.id === planId)?.plan);
+      if (step) planSteps.push({ agentId: agent.id, turnId: activeTurnId, ...step });
     }
     const latest = liveLatest ?? persisted.latestMessage;
     if (latest) {
@@ -226,6 +236,7 @@ export function buildRuntimeSnapshot({
     failedModels: usageLimits.failedModels(),
     subagentTurns: turn.subagentTurns(agentIds),
     backgroundWork: turn.backgroundWork(agentIds),
+    planSteps,
     ...(contextStates ? { contextStates } : {}),
     ...(threadContextStates ? { threadContextStates } : {}),
   });

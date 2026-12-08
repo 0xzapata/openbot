@@ -36,6 +36,16 @@ export const Loading: Story = {
   render: () => <AppLoadingScreen />,
 };
 
+export const QuietLoading: Story = {
+  render: () => <AppLoadingScreen scene="quiet" title="Loading OpenBot" />,
+};
+
+export const QuietStartingServer: Story = {
+  render: () => (
+    <ServerConnectionNotice name="My server" phase="waking" initial loadingScene="quiet" onRetry={() => {}} />
+  ),
+};
+
 export const Seeded: StoryObj<{ seed: number }> = {
   args: { seed: 7 },
   argTypes: { seed: { control: { type: "number", min: 0, step: 1 } } },
@@ -67,6 +77,28 @@ export const StartRestoring: Story = {
       phase="waking"
       start={{ step: "restore", startedAt: Date.now() - 3 * 60_000 }}
       initial
+      onRetry={() => {}}
+    />
+  ),
+};
+export const StartMoving: Story = {
+  render: () => (
+    <ServerConnectionNotice
+      name="My server"
+      phase="waking"
+      start={{ step: "move_copy", startedAt: Date.now() - 2 * 60_000, movingTo: "standard" }}
+      initial
+      onRetry={() => {}}
+    />
+  ),
+};
+export const MovingReconnect: Story = {
+  render: () => (
+    <ServerConnectionNotice
+      name="My server"
+      phase="waking"
+      start={{ step: "move_save", startedAt: Date.now() - 40_000, movingTo: "pro" }}
+      initial={false}
       onRetry={() => {}}
     />
   ),

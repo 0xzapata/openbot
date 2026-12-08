@@ -7,8 +7,11 @@ import {
   ServerPanelLoadNotice,
   serverWorkspacePhase,
 } from "@openbot/ui/features/servers/ServerConnectionNotice";
+import { createServerPaywall } from "@openbot/ui/features/servers/ServerPaywall";
+import { serverPlanBlocks, serverPlanScreenShown } from "@openbot/ui/features/servers/ServerPlanEnd";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { appPort } from "./app-port";
 import { useAccountUsagePolling } from "./features/account/account-usage-polling";
 import { AgentDockHost, useAgentDockPlacement } from "./features/agent-dock/AgentDockHost";
 import { useAgents } from "./features/agents/agents-context";
@@ -21,18 +24,22 @@ import { useDirectMessages } from "./features/conversation/direct-messages-conte
 import { WorkspaceConversation } from "./features/conversation/WorkspaceConversation";
 import { WorkspaceDirectConversation } from "./features/conversation/WorkspaceDirectConversation";
 import { useCustomAgentUsagePolling } from "./features/custom-agents/custom-agent-usage-polling";
+import { serverHasDashboard } from "./features/dashboard/dashboard-access";
+import { serverHasEmail } from "./features/email/email-access";
 import { serverHasStorage } from "./features/files/storage-usage";
 import { WorkspaceServerOnboarding } from "./features/onboarding/WorkspaceServerOnboarding";
 import { useRemoteDesktop } from "./features/remote-desktop/remote-desktop-context";
-import { WorkspaceRoutineFlows } from "./features/routine-flows/WorkspaceRoutineFlows";
 import { createRoutineTimezonePrompt, desktopRoutineZoneTargets } from "./features/schedule/routine-timezone-prompt";
 import { createHostedUpsellOffline } from "./features/servers/hosted-server-upsell-controller";
+import { useRemoteChatContent } from "./features/servers/remote-chat-content";
 import { createRemoteSyncMarks } from "./features/servers/remote-sync-marks";
+import { renewServerPlan } from "./features/servers/server-actions";
 import { serverCanAdminister } from "./features/servers/server-capabilities";
 import { createServerConnectionToast } from "./features/servers/server-connection-toast";
 import { useServerScope } from "./features/servers/server-scope";
-import { followsServerUpdate, ServerUpdateDialogHost } from "./features/servers/server-update-flow";
+import { followsServerUpdate, ServerUpdateDialogHost, serverUpdateBadge } from "./features/servers/server-update-flow";
 import { useServers } from "./features/servers/servers-context";
+import { serversPort } from "./features/servers/servers-port";
 import { WorkspaceServerRail } from "./features/servers/WorkspaceServerRail";
 import { useSettings } from "./features/settings/settings-context";
 import { WorkspaceSidebar } from "./features/sidebar/WorkspaceSidebar";
@@ -44,8 +51,10 @@ import { WindowBackdrop } from "./features/window/WindowBackdrop";
 import { WindowPageView } from "./features/window/WindowPageView";
 import { WorkspacePageRail } from "./features/window/WorkspacePageRail";
 import { useWindowPage } from "./features/window/window-page-context";
+import { useWorkspaceShortcuts } from "./features/window/workspace-shortcuts";
 import { useLayout } from "./layout";
 import { usePlatform } from "./platform";
+import { startupLoadingScene } from "./startup-animation-preference";
 import { WorkspaceFrame } from "./WorkspaceFrame";
 import { WorkspaceOverlays } from "./WorkspaceOverlays";
 
@@ -56,7 +65,10 @@ export function WorkspaceShell(props: {
 }) {
   const platform = usePlatform();
   const chatWindow = platform.chatWindow !== null;
-  const { sourceText, t } = useText();
+  const emailWindow = platform.emailWindow;
+  const dashboardWindow = platform.dashboardWindow;
+  const secondaryWindow = platform.secondaryWindow;
+  const { sourceText, t, errorMessage } = useText();
   const scope = useServerScope();
   const settings = useSettings();
   const channels = useChannels();
@@ -74,11 +86,15 @@ export function WorkspaceShell(props: {
     serversLoaded,
     serversLoadFailed,
     refreshServers,
+    refreshHostedServersAvailable,
+    planDeletesAt,
   } = useServers();
+  const remoteChatContent = useRemoteChatContent();
   const { remoteDesktopWorkspaceVisible } = useRemoteDesktop();
   const agentDockPlacement = useAgentDockPlacement();
   const windowAgentDock = () => agentDockPlacement() === "window" && activeServer() !== undefined;
-  const { agentSetupOpen, serverOnboardingOpen, activeAgent, agentList, agentListSettled } = useAgents();
+  const { agentSetupOpen, serverOnboardingOpen, activeAgent, agentList, agentListSettled, openAgentSetup } =
+    useAgents();
   const { conversations, retryConversation } = useConversation();
   const activeConversation = () => conversations[activeAgent()?.id ?? ""];
   const { activeDirectMember } = useDirectMessages();
@@ -88,7 +104,7 @@ export function WorkspaceShell(props: {
     if (agentSetupOpen()) return "agent-setup";
     if (channelOpen()) return "channel";
     if (activeDirectMember()) return "direct";
-    return layout.sidebarView() === "routines" ? "routines" : "agent";
+    return "agent";
   });
   const agentChatOpen = () => middlePane() === "agent";
   if (chatWindow) {
@@ -102,6 +118,43 @@ export function WorkspaceShell(props: {
       () => agentListSettled() && !agentList().some((agent) => agent.id === platform.chatWindow?.agentId),
       (gone) => {
         if (gone) window.close();
+      },
+    );
+  }
+  if (emailWindow) {
+    createEffect(
+      () => t("email.page.title"),
+      (title) => {
+        document.title = title;
+      },
+    );
+    createEffect(
+      () => {
+        if (usage.emailEnabled() === false) return true;
+        if (!serversLoaded()) return false;
+        const server = servers().find((candidate) => candidate.id === emailWindow.serverId);
+        return server === undefined || (!!server.compatibility?.hostAppVersion && !serverHasEmail(server));
+      },
+      (closed) => {
+        if (closed) window.close();
+      },
+    );
+  }
+  if (dashboardWindow) {
+    createEffect(
+      () => t("dashboard.page.title"),
+      (title) => {
+        document.title = title;
+      },
+    );
+    createEffect(
+      () => {
+        if (!serversLoaded()) return false;
+        const server = servers().find((candidate) => candidate.id === dashboardWindow.serverId);
+        return server === undefined || (!!server.compatibility?.hostAppVersion && !serverHasDashboard(server));
+      },
+      (closed) => {
+        if (closed) window.close();
       },
     );
   }
@@ -136,13 +189,59 @@ export function WorkspaceShell(props: {
       if (unsupported) usage.closeUsage();
     },
   );
+  createEffect(
+    () => {
+      const server = activeServer();
+      if (usage.state.serverId === null || usage.state.view !== "email") return false;
+      if (usage.emailEnabled() === false) return true;
+      return !!server?.compatibility?.hostAppVersion && !serverHasEmail(server);
+    },
+    (unsupported) => {
+      if (unsupported) usage.closeUsage();
+    },
+  );
+  createEffect(
+    () => {
+      const server = activeServer();
+      if (dashboardWindow || usage.state.serverId === null || usage.state.view !== "dashboard") return false;
+      return !!server?.compatibility?.hostAppVersion && !serverHasDashboard(server);
+    },
+    (unsupported) => {
+      if (unsupported) usage.closeUsage();
+    },
+  );
+  const paywall = createServerPaywall({
+    server: activeServer,
+    subscribe: (request) => serversPort().hostedServers.openCustomCheckout(request),
+    billingDetails: appPort().billing,
+    errorMessage: (error) => errorMessage(error, t("server.paywall.checkoutFailed")),
+  });
+  const fullScreenServer = () => planScreenShown() || paywall.server() !== null;
+  const sidebarShown = () => !secondaryWindow && !fullScreenServer();
+  const topRowControls = () => {
+    const server = activeServer();
+    return {
+      history: sidebarShown(),
+      toggle: sidebarShown(),
+      update: sidebarShown() && server !== undefined && serverUpdateBadge(server.id) !== null,
+    };
+  };
   const blockedRemoteServer = createMemo(() => {
+    const paywallServer = paywall.server();
+    if (paywallServer) return paywallServer;
     const server = activeServer();
     if (server?.kind !== "remote" || server.hostedSleep) return null;
-    return server.state === "incompatible" || (server.issue && server.issue.code !== "network_unavailable")
+    return server.state === "incompatible" ||
+      serverPlanBlocks(server, planDeletesAt(server.id)) ||
+      (server.issue && server.issue.code !== "network_unavailable")
       ? server
       : null;
   });
+  const planScreenShown = () => serverPlanScreenShown(blockedRemoteServer(), planDeletesAt);
+  const retryBlockedServer = (serverId: string) => {
+    void refreshHostedServersAvailable();
+    return retryServerConnection(serverId);
+  };
   const activePeopleEnabled = createMemo(
     () => platform.peopleEnabled && activeServerSupportsCapability("direct-messages"),
   );
@@ -153,12 +252,16 @@ export function WorkspaceShell(props: {
     "workspace-ready": () => remote() && scope.loaded(),
     "conversation-ready": () => remote() && activeConversation()?.loaded === true,
   });
-  const offlineUpsell = createHostedUpsellOffline(
-    () => remote() && activeServer()?.issue?.reference === "signal/host_unavailable",
-  );
+  const hostUnavailable = () => remote() && activeServer()?.issue?.reference === "signal/host_unavailable";
+  const offlineUpsell = createHostedUpsellOffline(hostUnavailable);
   const connectionFailure = () => {
     if (activeServer()?.hostRestart?.state === "restarting") return null;
     const issue = activeServer()?.issue;
+    if (issue && hostUnavailable() && activeServer()?.hosted !== true)
+      return {
+        message: t("server.connection.computerOffline", { name: activeServer()?.name ?? "" }),
+        reference: issue.reference ?? null,
+      };
     if (issue) return { message: sourceText(issue.message), reference: issue.reference ?? null };
     return scope.connection.failed ? scope.connection.failure : null;
   };
@@ -182,7 +285,7 @@ export function WorkspaceShell(props: {
       scope.retry();
     } else void retryServerConnection(server.id);
   };
-  if (!chatWindow)
+  if (!secondaryWindow)
     createServerConnectionToast(() => {
       const server = activeServer();
       return server?.kind === "remote"
@@ -195,8 +298,6 @@ export function WorkspaceShell(props: {
         : null;
     });
 
-  const connectionShown = () =>
-    (!serversLoaded() || !scope.connection.synced || (remote() && !scope.loaded())) && !blockedRemoteServer();
   const connectionPhase = () =>
     serverWorkspacePhase({
       hostedSleep: activeServer()?.hostedSleep,
@@ -206,6 +307,12 @@ export function WorkspaceShell(props: {
       loading: activeServer()?.state === "online",
       hasContent: scope.connection.synced,
     });
+  const savedWorkspaceShown = () =>
+    remote() && !scope.connection.synced && scope.connection.hasContent && connectionPhase() === "loading";
+  const connectionShown = () =>
+    (!serversLoaded() || !scope.connection.synced || (remote() && !scope.loaded())) &&
+    !blockedRemoteServer() &&
+    !savedWorkspaceShown();
   const fullWindowLoading = () =>
     connectionShown() &&
     !scope.connection.synced &&
@@ -242,6 +349,7 @@ export function WorkspaceShell(props: {
   const connectionNotice = (cover = false, screen = true) => (
     <ServerConnectionNotice
       screen={screen}
+      loadingScene={startupLoadingScene()}
       name={activeServer()?.name ?? ""}
       initial={cover || !scope.connection.synced}
       ready={cover ? !fullWindowLoading() : undefined}
@@ -298,20 +406,44 @@ export function WorkspaceShell(props: {
           ]
         : [],
     );
-  if (!chatWindow) {
+  if (!secondaryWindow) {
+    useWorkspaceShortcuts({
+      newAgent: () => {
+        if (!activeServer() || platform.landingPreview) return false;
+        channels.close();
+        openAgentSetup();
+        return true;
+      },
+      toggleSidebar: () => {
+        if (layout.sidebarClosed()) layout.expandSidebar();
+        else layout.setSidebarClosed(true);
+        return true;
+      },
+      showShortcuts: () => {
+        settings.openAppSettings(undefined, "keyboard");
+        return true;
+      },
+    });
     createHostRestartToasts(() => remoteHosts().filter((host) => !followsServerUpdate(host.id)));
     createRoutineTimezonePrompt(() => desktopRoutineZoneTargets(servers()));
   }
 
+  const frameClass = () => {
+    if (chatWindow) return "app-frame-chat-window";
+    if (emailWindow) return "app-frame-email-window";
+    if (dashboardWindow) return "app-frame-dashboard-window";
+    return windowAgentDock() ? "app-frame-agent-dock" : undefined;
+  };
+
   return (
     <ConnectorsProvider>
-      <WindowBackdrop />
+      <WindowBackdrop remoteContent={servers().every((server) => remoteChatContent.enabled(server.id))} />
       <div class="app-window">
-        <WorkspacePageRail hidden={chatWindow || remoteDesktopWorkspaceVisible()} />
+        <WorkspacePageRail hidden={secondaryWindow || remoteDesktopWorkspaceVisible()} />
         <WorkspaceFrame
-          class={chatWindow ? "app-frame-chat-window" : windowAgentDock() ? "app-frame-agent-dock" : undefined}
+          class={frameClass()}
           compact={layout.leftPanelCompact()}
-          initialLoading={!serversLoaded() || !scope.connection.synced}
+          initialLoading={!serversLoaded() || (!scope.connection.synced && !savedWorkspaceShown())}
           connection={
             <>
               <Show when={connectionShown() && !fullWindowLoading()}>{connectionNotice()}</Show>
@@ -336,19 +468,25 @@ export function WorkspaceShell(props: {
           }
           hidden={remoteDesktopWorkspaceVisible()}
           blockedServer={blockedRemoteServer()}
-          onRetryServer={retryServerConnection}
+          paywall={paywall}
+          onRetryServer={retryBlockedServer}
+          planDeletesAt={planDeletesAt}
+          onRenewPlan={renewServerPlan}
           windowPage={windowPage.page()}
+          topRowControls={topRowControls()}
           left={
-            <Show when={!chatWindow}>
+            <Show when={!secondaryWindow}>
               <WorkspaceServerRail />
-              <WorkspaceSidebar peopleEnabled={activePeopleEnabled()} />
+              <Show when={!fullScreenServer()}>
+                <WorkspaceSidebar peopleEnabled={activePeopleEnabled()} />
+              </Show>
             </Show>
           }
           page={<WindowPageView />}
           after={
             <>
               <WorkspaceOverlays account={props.account} />
-              <Show when={!chatWindow}>
+              <Show when={!secondaryWindow}>
                 <ServerUpdateDialogHost hosts={remoteHosts()} />
                 <AgentDockHost />
               </Show>
@@ -375,9 +513,6 @@ export function WorkspaceShell(props: {
           </Show>
           <Show when={agentChatOpen() && !chatHeld()}>
             <WorkspaceConversation account={props.account} />
-          </Show>
-          <Show when={middlePane() === "routines"}>
-            <WorkspaceRoutineFlows />
           </Show>
           <Show when={middlePane() === "channel"}>
             <WorkspaceChannelConversation account={props.account} />

@@ -4,20 +4,24 @@ import type { AppTextKey } from "@openbot/i18n";
 import { createMemo, createSignal } from "solid-js";
 import { currentText } from "../../../text";
 import { presentUpdateStatus } from "../../updates/update-status";
+import type { GeneralSettingsValue } from "../app-settings";
 
 interface UpdatesStoreProps {
   appInfo: AppInfo | null;
   updateStatus: UpdateStatus;
+  value?: Pick<GeneralSettingsValue, "earlyAccessUpdates"> | undefined;
   onUpdateAction: () => Promise<void>;
   onCancelScheduledRestart?: () => Promise<void>;
   onRestartWhenIdle?: () => Promise<void>;
   onCancelIdleRestart?: () => Promise<void>;
+  onRestartNow?: () => Promise<void>;
 }
 
 export function createSettingsUpdatesStore(props: UpdatesStoreProps) {
   const [error, setError] = createSignal<string | null>(null);
 
   const presentation = createMemo(() => presentUpdateStatus(props.updateStatus));
+  const earlyAccess = () => props.value?.earlyAccessUpdates === true;
   const installedVersion = () =>
     props.updateStatus.currentVersion || props.appInfo?.version || currentText().t("settings.updates.versionUnknown");
   const targetUpdate = () =>
@@ -49,9 +53,9 @@ export function createSettingsUpdatesStore(props: UpdatesStoreProps) {
     }
     switch (props.updateStatus.phase) {
       case "idle":
-        return t("settings.updates.status.idle");
+        return earlyAccess() ? t("settings.updates.status.idleEarlyAccess") : t("settings.updates.status.idle");
       case "checking":
-        return t("settings.updates.status.checking");
+        return earlyAccess() ? t("settings.updates.status.checkingEarlyAccess") : t("settings.updates.status.checking");
       case "available":
         return t("settings.updates.status.available", { target: targetUpdate() });
       case "downloading":
@@ -68,7 +72,9 @@ export function createSettingsUpdatesStore(props: UpdatesStoreProps) {
       case "up-to-date":
         return props.updateStatus.stagedVersion
           ? t("settings.updates.status.staged", { target: `OpenBot v${props.updateStatus.stagedVersion}` })
-          : t("settings.updates.status.upToDate");
+          : earlyAccess()
+            ? t("settings.updates.status.upToDateEarlyAccess")
+            : t("settings.updates.status.upToDate");
       case "error":
         return errorMessage(props.updateStatus.message, t("settings.updates.status.checkFailed"));
       case "unsupported":
@@ -149,6 +155,8 @@ export function createSettingsUpdatesStore(props: UpdatesStoreProps) {
     targetUpdate,
     restartWhenIdle: () => changeIdleRestart(props.onRestartWhenIdle, "update.idleRestart.requestFailed"),
     cancelIdleRestart: () => changeIdleRestart(props.onCancelIdleRestart, "update.idleRestart.cancelFailed"),
+    restartNowOffered: () => Boolean(props.onRestartNow),
+    restartNow: () => changeIdleRestart(props.onRestartNow, "update.idleRestart.failedTitle"),
   };
 }
 

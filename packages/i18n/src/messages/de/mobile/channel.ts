@@ -44,6 +44,9 @@ export const messages = {
   "mobile.channel.chat.deletedNotice": "Gelöschter Kanal. Nur Vorschau.",
   "mobile.channel.chat.waitBusy": "Wartet – {name} arbeitet in {channel}",
   "mobile.channel.chat.waitFull": "Wartet – {name} beginnt, wenn eine laufende Aufgabe endet",
+  "mobile.channel.chat.waitPlace": "Wartet – {name} beginnt, wenn ein Platz frei ist. Arbeiten gerade: {working}",
+  "mobile.channel.chat.waitFolder": "Wartet – {holder} nutzt den Ordner {folder} vor {name}",
+  "mobile.channel.chat.waitBrowser": "Wartet – {holder} nutzt den Browser vor {name}",
   "mobile.channel.records.connect": "Verbinde dich mit dem Server, um diesen Kanal zu bearbeiten.",
   "mobile.channel.records.loadFailed": "Die Kanaleinstellungen konnten nicht geladen werden.",
   "mobile.channel.records.gone": "Dieses Element ist nicht mehr verfügbar.",
@@ -79,6 +82,9 @@ export const messages = {
   "mobile.channel.form.deselectAll": "Auswahl aufheben",
   "mobile.channel.form.memories": "Erinnerungen",
   "mobile.channel.form.routines": "Routinen",
+  "mobile.channel.folders.description":
+    "Alle Mitglieder von {channel} können in diesen Ordnern Dateien ändern und Befehle ausführen.",
+  "mobile.channel.folders.removeBody": "Mitglieder von {channel} können Dateien in {folder} nicht mehr ändern",
   "mobile.channel.form.deleteTitle": "Kanal löschen?",
   "mobile.channel.form.deleteBody":
     "Dies stoppt den Kanal. Sein Verlauf bleibt unter „Gelöschte Kanäle“ nur zur Ansicht erhalten. Dort kannst du ihn wiederherstellen. Die zugehörigen Agenten bleiben erhalten.",

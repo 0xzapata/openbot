@@ -103,12 +103,12 @@ export const messages = {
   "routine.history.ignored.filter": "Genegeerd: filters kwamen niet overeen",
   "routine.history.ignored.inactive": "Genegeerd: routine gepauzeerd",
   "routine.history.skipped": {
-    one: "Overgeslagen: OpenBot was gesloten",
-    other: "{count} overgeslagen: OpenBot was gesloten",
+    one: "Overgeslagen: niet op de geplande tijd uitgevoerd",
+    other: "{count} overgeslagen: niet op de geplande tijd uitgevoerd",
   },
   "routine.history.skippedMore": {
-    one: "Meer dan {count} overgeslagen: OpenBot was gesloten",
-    other: "Meer dan {count} overgeslagen: OpenBot was gesloten",
+    one: "Meer dan {count} overgeslagen: niet op de geplande tijd uitgevoerd",
+    other: "Meer dan {count} overgeslagen: niet op de geplande tijd uitgevoerd",
   },
   "routine.history.ranLate": "Te laat uitgevoerd om {time}",
   "routine.history.range": "{from} – {until}",
@@ -274,6 +274,10 @@ export const messages = {
   "routine.webhook.urlPendingOffline": "Wordt getoond als de host verbinding maakt met de relay.",
   "routine.webhook.relayOffline":
     "De host is offline. Verzoeken aan dit endpoint mislukken tot de host verbinding maakt.",
+  "routine.webhook.hostRemoved":
+    "Deze OpenBot is uit je account verwijderd, dus dit endpoint werkt niet meer. Verbind hem opnieuw voor een nieuw endpoint en geef dat aan de afzender.",
+  "routine.webhook.connectAgain": "Opnieuw verbinden",
+  "routine.webhook.connectAgainFailed": "Deze OpenBot kon niet opnieuw verbinden. Probeer het opnieuw.",
   "routine.webhook.events": "Events",
   "routine.webhook.filterEvents": "Events filteren",
   "routine.webhook.eventsAll": "Alle events",
@@ -313,10 +317,9 @@ export const messages = {
   "routine.webhook.giveSecretConfirm": "Geven",
   "routine.webhook.giveSecretFailed": "Kan het ondertekeningsgeheim niet aan {name} geven.",
   "routine.webhook.secretGiven": "{name} heeft het nieuwe ondertekeningsgeheim.",
-  "routine.webhook.statusFailed": "Kan niet controleren of de host met de relay verbonden is.",
   "routine.webhook.stepDone": "Klaar",
   "routine.webhook.stepUrl": "Kopieer het endpoint naar de verzendende dienst",
-  "routine.webhook.stepUrlHint": "De afzender doet een POST-verzoek met een JSON-body van maximaal 64 KiB.",
+  "routine.webhook.stepUrlHint": "De afzender doet een POST-verzoek met een JSON-body van maximaal 512 KiB.",
   "routine.webhook.saveForUrl": "Opslaan en endpoint krijgen",
   "routine.webhook.stepSecret": "Voeg het ondertekeningsgeheim toe aan de afzender",
   "routine.webhook.stepSecretHint":
@@ -348,6 +351,11 @@ export const messages = {
   "routine.settings.runInThread": "Uitvoeren in een aparte thread",
   "routine.settings.runInSaveFailed":
     "De routine is opgeslagen, maar de instelling voor een aparte thread niet. Probeer het opnieuw.",
+  "routine.settings.checkScript.label": "Controlescript",
+  "routine.settings.checkScript.help":
+    "Voor elke geplande run voert OpenBot dit script uit de scriptmap van de agent uit. Als het script niets nieuws vindt, eindigt de run zonder het model.",
+  "routine.settings.checkScript.remove": "Script verwijderen",
+  "routine.settings.checkScript.removeFailed": "Het controlescript is niet verwijderd. Probeer het opnieuw.",
   "routine.settings.resultDestination": "Antwoorden sturen naar",
   "routine.settings.resultDestination.none": "Alleen deze chat",
   "routine.settings.resultDestination.place": "{connection} · {place}",

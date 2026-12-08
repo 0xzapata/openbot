@@ -25,10 +25,10 @@ import { Alert } from "react-native";
 import { useProviderAccountName } from "@/features/agents/components/agent-runtime-fields";
 import { useQueryScope } from "@/features/auth/context/mobile-session-context";
 import {
-  isProviderKeyAccount,
   type ProviderAdmin,
   providerAccountStateKey,
   providerSignOutOffered,
+  usesAccountKey,
 } from "@/features/servers/model/provider-admin";
 import { useOpenSignIn } from "@/features/servers/model/use-open-sign-in";
 import { useServerProviderAccounts, useServerProviders } from "@/features/servers/model/use-server-providers";
@@ -64,6 +64,7 @@ export function ServerProviderAccountScreen() {
   const pool = admin?.accounts?.setPool
     ? accounts.list.data?.pools?.find((entry) => entry.provider === provider)?.pool
     : undefined;
+  const offRow = rows.find((row) => row.id === provider && row.status?.off === true);
   if (!available || !admin?.accounts || !provider || !account)
     return (
       <SettingsContent>
@@ -85,6 +86,7 @@ export function ServerProviderAccountScreen() {
       provider={provider}
       account={account}
       index={index}
+      list={list}
       accounts={admin.accounts}
       pool={pool}
       usageResets={admin.usageResets}
@@ -94,6 +96,13 @@ export function ServerProviderAccountScreen() {
         admin.signOut &&
         rows.some((row) => row.id === provider && providerSignOutOffered(row))
           ? admin.signOut
+          : null
+      }
+      offNote={
+        offRow
+          ? admin.providerUse
+            ? t("mobile.server.providers.turnOnToUse", { name: offRow.name })
+            : t("mobile.server.providers.turnOnOnComputer")
           : null
       }
       onChanged={accounts.refresh}
@@ -107,10 +116,12 @@ function AccountPage({
   provider,
   account,
   index,
+  list,
   accounts,
   pool,
   usageResets,
   signOut,
+  offNote,
   onChanged,
   onStatusChanged,
 }: {
@@ -118,20 +129,22 @@ function AccountPage({
   provider: AgentProviderId;
   account: ProviderAccountStatus;
   index: number;
+  list: readonly ProviderAccountStatus[];
   accounts: NonNullable<ProviderAdmin["accounts"]>;
   pool: ProviderAccountPool | undefined;
   usageResets: ProviderAdmin["usageResets"];
   signOut: ProviderAdmin["signOut"];
+  offNote: string | null;
   onChanged: () => Promise<void>;
   onStatusChanged: () => Promise<void>;
 }) {
   const { t, sourceText, errorMessage } = useText();
   const accountName = useProviderAccountName();
-  const name = accountName(account, index);
+  const name = accountName(account, index, list);
   const [label, setLabel] = useState(account.label ?? "");
   const [pending, setPending] = useState<"rename" | "remove" | "reset" | "sign-out" | "pool" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const keyAccount = isProviderKeyAccount(provider, account.id);
+  const keyAccount = usesAccountKey(provider, account);
   const queryScope = useQueryScope();
   const credits = useQuery({
     queryKey: queryKeys.providerUsageResets(queryScope, serverId, provider),
@@ -249,6 +262,8 @@ function AccountPage({
             </SettingsRow>
           </SettingsSection>
         ) : null
+      ) : offNote && (accounts.canSignIn(provider) || codeSignIn) ? (
+        <SettingsNote>{offNote}</SettingsNote>
       ) : accounts.canSignIn(provider) || codeSignIn ? (
         <SettingsSection footer={t("mobile.server.providers.relayHint")}>
           {accounts.canSignIn(provider) ? (

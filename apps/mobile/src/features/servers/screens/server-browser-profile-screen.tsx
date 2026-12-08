@@ -247,6 +247,11 @@ export function ServerBrowserProfileScreen() {
           })}
         </View>
       </SettingsSection>
+      {!profile && assignTo ? (
+        <Typography.Paragraph type="body-xs" className="px-4 text-warning-text">
+          {t("mobile.agent.browserProfile.movedNote")}
+        </Typography.Paragraph>
+      ) : null}
       {profile ? (
         <>
           {proxies.available ? (
@@ -297,7 +302,7 @@ export function ServerBrowserProfileScreen() {
               disabled={pending}
               leading={
                 <View className="size-8 items-center justify-center">
-                  <Plus size={18} color={accent} strokeWidth={2} />
+                  <Plus size={18} color={accent} />
                 </View>
               }
               onPress={() => openBrowserProfileAgentsPage(stack, serverId, profile.id)}

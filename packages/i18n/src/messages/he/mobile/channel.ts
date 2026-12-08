@@ -46,6 +46,9 @@ export const messages = {
   "mobile.channel.chat.deletedNotice": "ערוץ שנמחק. תצוגה מקדימה בלבד.",
   "mobile.channel.chat.waitBusy": "ממתין - {name} עובד ב-{channel}",
   "mobile.channel.chat.waitFull": "ממתין - {name} יתחיל כשמשימה פעילה תסתיים",
+  "mobile.channel.chat.waitPlace": "ממתין - {name} יתחיל כשיתפנה מקום. עובדים עכשיו: {working}",
+  "mobile.channel.chat.waitFolder": "ממתין - {holder} משתמש בתיקייה {folder} לפני {name}",
+  "mobile.channel.chat.waitBrowser": "ממתין - {holder} משתמש בדפדפן לפני {name}",
   "mobile.channel.records.connect": "יש להתחבר לשרת כדי לערוך את הערוץ הזה.",
   "mobile.channel.records.loadFailed": "לא ניתן לטעון את הגדרות הערוץ.",
   "mobile.channel.records.gone": "הפריט הזה אינו זמין עוד.",
@@ -81,6 +84,8 @@ export const messages = {
   "mobile.channel.form.deselectAll": "ביטול הבחירה",
   "mobile.channel.form.memories": "זיכרונות",
   "mobile.channel.form.routines": "שגרות",
+  "mobile.channel.folders.description": "כל החברים ב־{channel} יכולים לשנות קבצים ולהריץ פקודות בתיקיות האלה.",
+  "mobile.channel.folders.removeBody": "החברים ב־{channel} כבר לא יכולים לשנות קבצים ב־{folder}",
   "mobile.channel.form.deleteTitle": "למחוק את הערוץ?",
   "mobile.channel.form.deleteBody":
     "פעולה זו עוצרת את הערוץ. ההיסטוריה שלו נשארת ב״ערוצים שנמחקו״ לתצוגה מקדימה בלבד, ואפשר לשחזר אותו משם. סוכנים חברים נשמרים.",

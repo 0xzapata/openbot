@@ -1,3 +1,4 @@
+import { providerCliSource } from "@openbot/contracts/cli-version";
 import {
   type AcpRegistryEntry,
   type AcpRegistryInstallInput,
@@ -9,7 +10,10 @@ import {
   type AgentStatus,
   agentProviderDescriptor,
   agentProviderName,
-  type ClaudeCompactWindowSetting,
+  type CacheExpiryCompactionSetting,
+  CONTEXT_COMPACTION_SIZE_PROVIDERS,
+  type ContextCompactionSizes,
+  type ContextCompactionSizeUpdate,
   type CustomAgentResult,
   type CustomAgentSummary,
   type CustomProviderResult,
@@ -30,6 +34,7 @@ import {
   type PromptCacheTtlSetting,
   type ProviderAccountCodeLoginStart,
   type ProviderAccountCodeLoginStatus,
+  type ProviderAccountPoolStrategy,
   type ProviderApiKeyStatus,
   type ProviderCodeLoginStart,
   type ProviderEnvironment,
@@ -48,9 +53,12 @@ import {
 import { isOneOf } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import { ACP_REGISTRY_CAPABILITY, ACP_REGISTRY_ROUTES } from "@openbot/contracts/team-protocol/acp-registry-v1";
+import { ANTIGRAVITY_CODE_SIGN_IN_CAPABILITY } from "@openbot/contracts/team-protocol/antigravity-code-sign-in-v1";
+import { CACHE_EXPIRY_COMPACTION_CAPABILITY } from "@openbot/contracts/team-protocol/cache-expiry-compaction-v1";
 import { CLAUDE_API_KEY_CAPABILITY } from "@openbot/contracts/team-protocol/claude-api-key-v1";
 import { CLAUDE_COMPACT_WINDOW_CAPABILITY } from "@openbot/contracts/team-protocol/claude-compact-window-v1";
 import { CODEX_API_KEY_CAPABILITY } from "@openbot/contracts/team-protocol/codex-api-key-v1";
+import { CONTEXT_COMPACTION_SIZES_CAPABILITY } from "@openbot/contracts/team-protocol/context-compaction-sizes-v1";
 import { CUSTOM_AGENTS_CAPABILITY } from "@openbot/contracts/team-protocol/custom-agents-v1";
 import {
   CUSTOM_PROVIDER_EDIT_CAPABILITY,
@@ -60,18 +68,28 @@ import {
   CUSTOM_PROVIDER_HARNESS_CAPABILITY,
   CUSTOM_PROVIDER_HARNESS_ROUTES,
 } from "@openbot/contracts/team-protocol/custom-provider-harness-v1";
+import { LIVE_VOICE_ACCOUNT_CAPABILITY } from "@openbot/contracts/team-protocol/live-voice-account-v1";
 import { MISTRAL_CODE_SIGN_IN_CAPABILITY } from "@openbot/contracts/team-protocol/mistral-code-sign-in-v1";
 import { MODEL_VISIBILITY_CAPABILITY } from "@openbot/contracts/team-protocol/model-visibility-v1";
-import { PROMPT_CACHE_TTL_CAPABILITY } from "@openbot/contracts/team-protocol/prompt-cache-ttl-v1";
+import {
+  PROMPT_CACHE_TTL_CAPABILITY,
+  PROMPT_CACHE_TTL_PI_CAPABILITY,
+} from "@openbot/contracts/team-protocol/prompt-cache-ttl-v1";
 import { PROVIDER_ACCOUNT_CODE_CAPABILITY } from "@openbot/contracts/team-protocol/provider-account-code-v1";
-import { PROVIDER_ACCOUNT_KEYS_CAPABILITY } from "@openbot/contracts/team-protocol/provider-account-keys-v1";
+import {
+  PROVIDER_ACCOUNT_API_KEYS_CAPABILITY,
+  PROVIDER_ACCOUNT_KEYS_CAPABILITY,
+} from "@openbot/contracts/team-protocol/provider-account-keys-v1";
+import { PROVIDER_ACCOUNT_POOL_STRATEGY_CAPABILITY } from "@openbot/contracts/team-protocol/provider-account-pool-strategy-v1";
 import { PROVIDER_ACCOUNT_POOL_CAPABILITY } from "@openbot/contracts/team-protocol/provider-account-pool-v1";
 import { providerAccountRelay } from "@openbot/contracts/team-protocol/provider-account-relays";
 import { PROVIDER_ACCOUNTS_CAPABILITY } from "@openbot/contracts/team-protocol/provider-accounts-v1";
 import { PROVIDER_DEFAULT_CAPABILITY } from "@openbot/contracts/team-protocol/provider-default-v1";
 import { PROVIDER_ENVIRONMENT_CAPABILITY } from "@openbot/contracts/team-protocol/provider-environment-v1";
+import { providerSignInRelay } from "@openbot/contracts/team-protocol/provider-sign-in-relays";
 import { PROVIDER_SIGN_OUT_CAPABILITY } from "@openbot/contracts/team-protocol/provider-sign-out-v1";
 import { PROVIDER_USAGE_RESET_CAPABILITY } from "@openbot/contracts/team-protocol/provider-usage-reset-v1";
+import { PROVIDER_USE_CAPABILITY } from "@openbot/contracts/team-protocol/provider-use-v1";
 import {
   PROVIDERS_ADMIN_CODE_SIGN_IN_PROVIDERS,
   PROVIDERS_ADMIN_ROUTES,
@@ -97,7 +115,7 @@ import {
   PROVIDERS_V5_RUNTIME_PROVIDERS,
 } from "@openbot/contracts/team-protocol/providers-v5";
 import { PROVIDERS_V8_CAPABILITY, PROVIDERS_V8_ROUTES } from "@openbot/contracts/team-protocol/providers-v8";
-import { SIGN_IN_RELAY_CAPABILITY, SIGN_IN_RELAY_PROVIDERS } from "@openbot/contracts/team-protocol/sign-in-relay-v1";
+import { SIGN_IN_RELAY_PROVIDERS } from "@openbot/contracts/team-protocol/sign-in-relay-v1";
 import type { MobileTextKey } from "@openbot/i18n/mobile";
 import {
   cancelProviderAccountCodeLogin,
@@ -111,7 +129,8 @@ import {
   deleteCustomAgent,
   deleteCustomProvider,
   downloadProviderRuntime,
-  getHostClaudeCompactWindow,
+  getHostCacheExpiryCompaction,
+  getHostContextCompactionSizes,
   getHostModelVisibility,
   getHostPromptCacheTtl,
   getHostProviderDefault,
@@ -129,13 +148,16 @@ import {
   resetProviderUsage,
   saveCustomAgent,
   saveCustomProvider,
-  setHostClaudeCompactWindow,
+  setHostCacheExpiryCompaction,
+  setHostContextCompactionSize,
   setHostModelVisibility,
   setHostPromptCacheTtl,
   setHostProviderDefault,
   setHostProviderEnvironment,
+  setLiveVoiceAccount,
   setProviderAccountPool,
   setProviderApiKey,
+  setProviderUse,
   signInRelayStatus,
   signOutProvider,
   startProviderAccountCodeLogin,
@@ -168,7 +190,8 @@ function codeSignInProviders(capabilities: readonly string[]): readonly AgentPro
         (agentProviderDescriptor(provider).localCodeSignIn === "device" &&
           !isOneOf(PROVIDERS_V4_SIGN_IN_PROVIDERS, provider) &&
           !isOneOf(SIGN_IN_RELAY_PROVIDERS, provider)) ||
-        (provider === "mistral" && capabilities.includes(MISTRAL_CODE_SIGN_IN_CAPABILITY)),
+        (provider === "mistral" && capabilities.includes(MISTRAL_CODE_SIGN_IN_CAPABILITY)) ||
+        (provider === "antigravity" && capabilities.includes(ANTIGRAVITY_CODE_SIGN_IN_CAPABILITY)),
     );
   }
   if (capabilities.includes(PROVIDERS_SIGN_IN_V3_CAPABILITY)) return PROVIDERS_SIGN_IN_V3_PROVIDERS;
@@ -177,7 +200,7 @@ function codeSignInProviders(capabilities: readonly string[]): readonly AgentPro
 
 function providerSignInMethod(provider: AgentProviderId, capabilities: readonly string[]): ProviderSignInMethod | null {
   if (codeSignInProviders(capabilities).includes(provider)) return "code";
-  return capabilities.includes(SIGN_IN_RELAY_CAPABILITY) && isOneOf(SIGN_IN_RELAY_PROVIDERS, provider) ? "relay" : null;
+  return providerSignInRelay(provider, (capability) => capabilities.includes(capability)) ? "relay" : null;
 }
 
 function runtimeProviders(capabilities: readonly string[]): readonly DownloadableProviderId[] {
@@ -190,8 +213,7 @@ function runtimeProviders(capabilities: readonly string[]): readonly Downloadabl
 
 function providerSignInAlternative(provider: AgentProviderId, capabilities: readonly string[]): "relay" | null {
   return providerSignInMethod(provider, capabilities) === "code" &&
-    capabilities.includes(SIGN_IN_RELAY_CAPABILITY) &&
-    isOneOf(SIGN_IN_RELAY_PROVIDERS, provider)
+    providerSignInRelay(provider, (capability) => capabilities.includes(capability))
     ? "relay"
     : null;
 }
@@ -232,6 +254,26 @@ export function isProviderKeyAccount(provider: AgentProviderId, accountId: strin
   return providerAccountsAreKeys(provider) && accountId !== DEFAULT_PROVIDER_ACCOUNT_ID;
 }
 
+export function usesAccountKey(
+  provider: AgentProviderId,
+  account: { readonly id: string; readonly usesApiKey?: boolean | undefined },
+): boolean {
+  return (
+    isProviderKeyAccount(provider, account.id) ||
+    (account.id !== DEFAULT_PROVIDER_ACCOUNT_ID && account.usesApiKey === true)
+  );
+}
+
+export function apiKeyAccountsOffered(
+  provider: AgentProviderId,
+  accounts: { readonly connectKey: unknown; readonly apiKeyAccounts: boolean } | null | undefined,
+): boolean {
+  return (
+    Boolean(accounts?.connectKey && accounts.apiKeyAccounts) &&
+    agentProviderDescriptor(provider).accountApiKeySignIn === true
+  );
+}
+
 export interface ProviderRow {
   id: AgentProviderId;
   name: string;
@@ -263,7 +305,7 @@ export function providerRows(
         raw &&
         (raw.phase === "ready" || raw.phase === "not-downloaded") &&
         (agent?.state === "available" || agent?.state === "sign-in-required") &&
-        (agent.cliSource === "system" || (raw.phase === "not-downloaded" && !raw.availableVersion))
+        (providerCliSource(agent, raw) === "system" || (raw.phase === "not-downloaded" && !raw.availableVersion))
           ? { ...raw, phase: "ready" as const, version: agent.version ?? null }
           : raw;
       const availableVersion = runtime?.availableVersion ?? null;
@@ -288,6 +330,7 @@ export function providerRows(
 export function providerStatusText(row: ProviderRow): { key: MobileTextKey } | { percent: number } {
   const { runtime, updatable } = row;
   const state = row.status?.state ?? "not-installed";
+  if (row.status?.off) return { key: "mobile.server.providers.status.off" };
   if (runtime?.phase === "downloading" && runtime.message)
     return { key: "mobile.server.providers.status.updateWaiting" };
   if (runtime?.phase === "downloading") return { percent: Math.max(0, Math.min(100, runtime.progress ?? 0)) / 100 };
@@ -344,6 +387,18 @@ export function relayPage(
   return { url: page.toString(), state, paste: returns || state !== null };
 }
 
+function compactWindowAdmin(request: TeamApiRequest, has: (capability: string) => boolean) {
+  const perProvider = has(CONTEXT_COMPACTION_SIZES_CAPABILITY);
+  if (!perProvider && !has(CLAUDE_COMPACT_WINDOW_CAPABILITY)) return null;
+  const providers: readonly AgentProviderId[] = perProvider ? CONTEXT_COMPACTION_SIZE_PROVIDERS : ["claude"];
+  return {
+    covers: (provider: AgentProviderId): boolean => providers.includes(provider),
+    read: (): Promise<ContextCompactionSizes> => runTeamRequest(getHostContextCompactionSizes(request, perProvider)),
+    set: (update: ContextCompactionSizeUpdate): Promise<ContextCompactionSizes> =>
+      runTeamRequest(setHostContextCompactionSize(request, update, perProvider)),
+  };
+}
+
 export function createProviderAdmin(request: TeamApiRequest, capabilities: readonly string[]) {
   const has = (capability: string) => capabilities.includes(capability);
   const runtimeRoutes = has(PROVIDERS_V8_CAPABILITY)
@@ -398,9 +453,9 @@ export function createProviderAdmin(request: TeamApiRequest, capabilities: reado
     cancelCodeSignIn: (provider: AgentProviderId): Promise<AgentStatus> =>
       runTeamRequest(cancelProviderCodeLogin(request, provider, signInRoutes)),
     startRelay: async (provider: AgentProviderId): Promise<string> => {
-      if (!isOneOf(SIGN_IN_RELAY_PROVIDERS, provider))
-        throw new Error(currentText().t("mobile.server.providers.signInUnsupported"));
-      return (await runTeamRequest(startProviderSignInRelay(request, provider))).flowId;
+      const match = providerSignInRelay(provider, has);
+      if (!match) throw new Error(currentText().t("mobile.server.providers.signInUnsupported"));
+      return (await runTeamRequest(startProviderSignInRelay(request, match.relay, match.provider))).flowId;
     },
     relayStatus: (flowId: string): Promise<SignInRelayStatus> => runTeamRequest(signInRelayStatus(request, flowId)),
     completeRelay: (flowId: string, query: string): Promise<SignInRelayStatus> =>
@@ -425,10 +480,33 @@ export function createProviderAdmin(request: TeamApiRequest, capabilities: reado
     accounts: has(PROVIDER_ACCOUNTS_CAPABILITY)
       ? {
           list: (): Promise<HostProviderAccounts> =>
-            runTeamRequest(listProviderAccountsWithModels(request, false, has(PROVIDER_ACCOUNT_POOL_CAPABILITY))),
+            runTeamRequest(
+              listProviderAccountsWithModels(
+                request,
+                false,
+                has(PROVIDER_ACCOUNT_POOL_CAPABILITY),
+                has(LIVE_VOICE_ACCOUNT_CAPABILITY),
+                has(PROVIDER_ACCOUNT_POOL_STRATEGY_CAPABILITY),
+              ),
+            ),
           setPool: has(PROVIDER_ACCOUNT_POOL_CAPABILITY)
-            ? (provider: AgentProviderId, enabled: boolean, leftOut: readonly string[]): Promise<void> =>
-                runTeamRequest(setProviderAccountPool(request, { provider, enabled, leftOut: [...leftOut] }))
+            ? (
+                provider: AgentProviderId,
+                enabled: boolean,
+                leftOut: readonly string[],
+                strategy?: ProviderAccountPoolStrategy,
+              ): Promise<void> =>
+                runTeamRequest(
+                  setProviderAccountPool(
+                    request,
+                    { provider, enabled, leftOut: [...leftOut], ...(strategy ? { strategy } : {}) },
+                    has(PROVIDER_ACCOUNT_POOL_STRATEGY_CAPABILITY),
+                  ),
+                )
+            : null,
+          poolStrategy: has(PROVIDER_ACCOUNT_POOL_CAPABILITY) && has(PROVIDER_ACCOUNT_POOL_STRATEGY_CAPABILITY),
+          setLiveVoiceAccount: has(LIVE_VOICE_ACCOUNT_CAPABILITY)
+            ? (accountId: string | null): Promise<void> => runTeamRequest(setLiveVoiceAccount(request, { accountId }))
             : null,
           rename: (provider: AgentProviderId, accountId: string, label: string | null): Promise<void> =>
             runTeamRequest(renameProviderAccount(request, { provider, accountId, label })),
@@ -440,6 +518,7 @@ export function createProviderAdmin(request: TeamApiRequest, capabilities: reado
             ? (provider: AgentProviderId, accountId: string | null, key: string): Promise<void> =>
                 runTeamRequest(connectProviderAccountKey(request, { provider, accountId, key }))
             : null,
+          apiKeyAccounts: has(PROVIDER_ACCOUNT_KEYS_CAPABILITY) && has(PROVIDER_ACCOUNT_API_KEYS_CAPABILITY),
           startRelay: async (provider: AgentProviderId, accountId: string | null): Promise<string> => {
             if (!accountRelay || !isOneOf(accountRelay.providers, provider))
               throw new Error(currentText().t("mobile.server.providers.signInUnsupported"));
@@ -500,15 +579,17 @@ export function createProviderAdmin(request: TeamApiRequest, capabilities: reado
           read: (): Promise<PromptCacheTtlSetting> => runTeamRequest(getHostPromptCacheTtl(request)),
           set: (ttl: PromptCacheTtl): Promise<PromptCacheTtlSetting> =>
             runTeamRequest(setHostPromptCacheTtl(request, ttl)),
+          appliesToPi: has(PROMPT_CACHE_TTL_PI_CAPABILITY),
         }
       : null,
-    compactWindow: has(CLAUDE_COMPACT_WINDOW_CAPABILITY)
+    cacheExpiryCompaction: has(CACHE_EXPIRY_COMPACTION_CAPABILITY)
       ? {
-          read: (): Promise<ClaudeCompactWindowSetting> => runTeamRequest(getHostClaudeCompactWindow(request)),
-          set: (tokens: number | null): Promise<ClaudeCompactWindowSetting> =>
-            runTeamRequest(setHostClaudeCompactWindow(request, tokens)),
+          read: (): Promise<CacheExpiryCompactionSetting> => runTeamRequest(getHostCacheExpiryCompaction(request)),
+          set: (enabled: boolean): Promise<CacheExpiryCompactionSetting> =>
+            runTeamRequest(setHostCacheExpiryCompaction(request, enabled)),
         }
       : null,
+    compactWindow: compactWindowAdmin(request, has),
     environment: has(PROVIDER_ENVIRONMENT_CAPABILITY)
       ? {
           read: (provider: ProviderEnvironmentProvider): Promise<ProviderEnvironment> =>
@@ -526,6 +607,12 @@ export function createProviderAdmin(request: TeamApiRequest, capabilities: reado
             runTeamRequest(providerUsageResets(request, provider)),
           reset: (provider: AgentProviderId, accountId: string): Promise<ProviderUsageResetOutcome> =>
             runTeamRequest(resetProviderUsage(request, { provider, accountId })),
+        }
+      : null,
+    providerUse: has(PROVIDER_USE_CAPABILITY)
+      ? {
+          set: (provider: AgentProviderId, on: boolean): Promise<AgentProviderId[]> =>
+            runTeamRequest(setProviderUse(request, provider, on)),
         }
       : null,
     defaultProvider: has(PROVIDER_DEFAULT_CAPABILITY)

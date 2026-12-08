@@ -44,6 +44,9 @@ export const messages = {
   "mobile.channel.chat.deletedNotice": "Canale eliminato. Solo anteprima.",
   "mobile.channel.chat.waitBusy": "In attesa - {name} sta lavorando in {channel}",
   "mobile.channel.chat.waitFull": "In attesa - {name} inizia quando termina un'attività in corso",
+  "mobile.channel.chat.waitPlace": "In attesa - {name} inizia quando si libera un posto. Al lavoro ora: {working}",
+  "mobile.channel.chat.waitFolder": "In attesa - {holder} usa la cartella {folder} prima di {name}",
+  "mobile.channel.chat.waitBrowser": "In attesa - {holder} usa il browser prima di {name}",
   "mobile.channel.records.connect": "Connettiti al server per modificare questo canale.",
   "mobile.channel.records.loadFailed": "Impossibile caricare le impostazioni del canale.",
   "mobile.channel.records.gone": "Questo elemento non è più disponibile.",
@@ -79,6 +82,9 @@ export const messages = {
   "mobile.channel.form.deselectAll": "Deseleziona tutto",
   "mobile.channel.form.memories": "Memorie",
   "mobile.channel.form.routines": "Routine",
+  "mobile.channel.folders.description":
+    "Tutti i membri di {channel} possono modificare file ed eseguire comandi in queste cartelle.",
+  "mobile.channel.folders.removeBody": "I membri di {channel} non possono più modificare i file in {folder}",
   "mobile.channel.form.deleteTitle": "Eliminare il canale?",
   "mobile.channel.form.deleteBody":
     "Questo interrompe il canale. La sua cronologia resta in «Canali eliminati», solo per l'anteprima. Puoi ripristinarlo da lì. Gli agenti membri vengono mantenuti.",

@@ -115,6 +115,7 @@ function accountsHost(key: Pick<ProviderAccountsHost, "apiKey" | "defaultUsesApi
     cli: () => ({ executable, version: "2.1.310" }),
     defaultLogin: () => null,
     signInTemp: () => undefined,
+    signInVariables: () => ({}),
     authenticate: unused("authenticate"),
     stopClient: unused("stopClient"),
     agentClient: () => null,
@@ -238,6 +239,8 @@ try {
       renameProviderAccount: unused("renameProviderAccount"),
       removeProviderAccount: unused("removeProviderAccount"),
       setProviderAccountPool: unused("setProviderAccountPool"),
+      setLiveVoiceAccount: unused("setLiveVoiceAccount"),
+      liveVoiceAccount: () => null,
     },
     browser: { openPrivate: unused("openPrivate"), privateTab: unused("privateTab"), close: unused("close") },
   });

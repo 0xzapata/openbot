@@ -13,6 +13,13 @@ function transferFailure(message: string): FileTransferError {
   return new FileTransferError({ message });
 }
 
+const SAVED_PART_BYTES = 960 * 1024;
+
+export interface DownloadTarget {
+  ref: string;
+  write: (base64: string, append: boolean) => Effect.Effect<void, FileTransferError>;
+}
+
 interface Download {
   name: string;
   mimeType: string;
@@ -20,26 +27,47 @@ interface Download {
   received: number;
   hash: ReturnType<typeof sha256.create>;
   base64: string[];
+  buffered: number;
   carry: Uint8Array;
+  target: DownloadTarget | undefined;
+  saved: boolean;
   digest: string;
   complete: boolean;
   allowed: boolean;
   timer: ReturnType<typeof setTimeout>;
 }
 
+type ReceivedFile =
+  | { name: string; mimeType: string; base64: string }
+  | { name: string; mimeType: string; base64: string; file: { ref: string; size: number } };
+
+function receivedFile(entry: Download): ReceivedFile {
+  if (!entry.target) return { name: entry.name, mimeType: entry.mimeType, base64: entry.base64.join("") };
+  return { name: entry.name, mimeType: entry.mimeType, base64: "", file: { ref: entry.target.ref, size: entry.size } };
+}
+
 interface DownloadAllowance {
   maxBytes: number;
   mimeType: string | undefined;
+  target: DownloadTarget | undefined;
   taken: boolean;
+  requestId: string | undefined;
 }
 
 interface DownloadWatch {
   size: number;
   onProgress: (received: number, size: number) => void;
   transferId: string | null;
+  requestId: string | undefined;
 }
 
-export function createRemoteFileReceiver<E, R>(send: (data: string) => Effect.Effect<void, E, R>) {
+const forRequest = (entry: { requestId: string | undefined }, requestId: string | undefined) =>
+  requestId === undefined || entry.requestId === requestId;
+
+export function createRemoteFileReceiver<E, R>(
+  send: (data: string) => Effect.Effect<void, E, R>,
+  isRequestPending: (requestId: string) => boolean = () => true,
+) {
   const downloads = new Map<string, Download>();
   const allowances = new Set<DownloadAllowance>();
   const waiters = new Map<
@@ -87,6 +115,30 @@ export function createRemoteFileReceiver<E, R>(send: (data: string) => Effect.Ef
     }
   }
   const sendFrame = (data: string) => send(data).pipe(Effect.mapError(fileTransferError));
+  const save = Effect.fn("RemoteFileReceiver.save")(function* (id: string, entry: Download) {
+    if (!entry.target) return true;
+    const base64 = entry.base64.join("");
+    entry.base64 = [];
+    entry.buffered = 0;
+    const saved = yield* entry.target.write(base64, entry.saved).pipe(
+      Effect.as(true),
+      Effect.catch(() => Effect.succeed(false)),
+    );
+    if (saved) {
+      entry.saved = true;
+      return true;
+    }
+    fail(id, sourceText("error.remote.downloadIncompleteRetry"));
+    yield* sendFrame(
+      encodeTeamProtocolV2Frame({
+        version: 2,
+        type: "file-cancel",
+        transferId: id,
+        reason: "The device could not save the attachment.",
+      }),
+    );
+    return false;
+  });
   const take = Effect.fn("RemoteFileReceiver.take")(function* (id: string) {
     const reason = ended.get(id);
     if (reason !== undefined) {
@@ -113,9 +165,12 @@ export function createRemoteFileReceiver<E, R>(send: (data: string) => Effect.Ef
     const entry = downloads.get(id);
     if (!entry?.complete) return yield* transferFailure(sourceText("error.remote.downloadIncompleteRetry"));
     remove(id);
-    return { name: entry.name, mimeType: entry.mimeType, base64: entry.base64.join("") };
+    return receivedFile(entry);
   });
-  const receive = Effect.fn("RemoteFileReceiver.receive")(function* (data: string | ArrayBuffer) {
+  const receive = Effect.fn("RemoteFileReceiver.receive")(function* (
+    data: string | ArrayBuffer,
+    fileRequestId = false,
+  ) {
     if (typeof data !== "string") {
       const chunk = yield* Effect.try({ try: () => decodeTeamProtocolV2FileChunk(data), catch: fileTransferError });
       const entry = downloads.get(chunk.transferId);
@@ -142,7 +197,9 @@ export function createRemoteFileReceiver<E, R>(send: (data: string) => Effect.Ef
       }
       const whole = pending.length - (pending.length % 3);
       entry.base64.push(bytesToBase64(pending.subarray(0, whole)));
+      entry.buffered += whole;
       entry.carry = pending.slice(whole);
+      if (entry.buffered >= SAVED_PART_BYTES && !(yield* save(chunk.transferId, entry))) return true;
       if (chunk.bytes.length > 0) touch(chunk.transferId);
       report(chunk.transferId, entry.received, entry.size);
       yield* sendFrame(
@@ -156,19 +213,39 @@ export function createRemoteFileReceiver<E, R>(send: (data: string) => Effect.Ef
       return true;
     }
     const frame = yield* Effect.try({
-      try: () => decodeTeamProtocolV2FileControlFrame(data),
+      try: () => decodeTeamProtocolV2FileControlFrame(data, fileRequestId),
       catch: fileTransferError,
     });
     if (frame.type === "file-open") {
       if (downloads.has(frame.transferId)) return yield* transferFailure("The host repeated an attachment transfer.");
+      if (frame.requestId !== undefined && !isRequestPending(frame.requestId)) {
+        yield* sendFrame(
+          encodeTeamProtocolV2Frame({
+            version: 2,
+            type: "file-cancel",
+            transferId: frame.transferId,
+            reason: "The attachment download is no longer active.",
+          }),
+        );
+        return true;
+      }
       const total = [...downloads.values()]
         .filter((entry) => !entry.allowed)
         .reduce((sum, entry) => sum + entry.size, 0);
       const open = [...allowances].filter(
-        (entry) => !entry.taken && (entry.mimeType === undefined || entry.mimeType === frame.mimeType),
+        (entry) =>
+          !entry.taken &&
+          forRequest(entry, frame.requestId) &&
+          (entry.mimeType === undefined || entry.mimeType === frame.mimeType),
       );
+      const targeted = open.filter((entry) => entry.target && frame.size === entry.maxBytes);
+      const onlyTarget = targeted.length === 1 ? targeted[0] : undefined;
       const allowance =
-        frame.size > MOBILE_ATTACHMENT_BYTES ? open.find((entry) => frame.size <= entry.maxBytes) : undefined;
+        frame.size > MOBILE_ATTACHMENT_BYTES
+          ? (onlyTarget ??
+            open.find((entry) => !entry.target && frame.size <= entry.maxBytes) ??
+            open.find((entry) => frame.size <= entry.maxBytes))
+          : undefined;
       if (allowance) allowance.taken = true;
       else if (
         frame.size > MOBILE_ATTACHMENT_BYTES ||
@@ -202,14 +279,19 @@ export function createRemoteFileReceiver<E, R>(send: (data: string) => Effect.Ef
         received: 0,
         hash: sha256.create(),
         base64: [],
+        buffered: 0,
         carry: new Uint8Array(0),
+        target: allowance !== undefined && allowance === onlyTarget ? allowance.target : undefined,
+        saved: false,
         digest: frame.sha256,
         complete: false,
         allowed: allowance !== undefined,
         timer: setTimeout(() => expire(frame.transferId), 60_000),
       });
       touch(frame.transferId);
-      const watch = [...watches].find((item) => item.transferId === null && item.size === frame.size);
+      const watch = [...watches].find(
+        (item) => item.transferId === null && item.size === frame.size && forRequest(item, frame.requestId),
+      );
       if (watch) {
         watch.transferId = frame.transferId;
         watch.onProgress(0, frame.size);
@@ -233,6 +315,7 @@ export function createRemoteFileReceiver<E, R>(send: (data: string) => Effect.Ef
       }
       if (entry.carry.length > 0) entry.base64.push(bytesToBase64(entry.carry));
       entry.carry = new Uint8Array(0);
+      if (!(yield* save(frame.transferId, entry))) return true;
       entry.complete = true;
       touch(frame.transferId);
       const waiter = waiters.get(frame.transferId);
@@ -250,15 +333,15 @@ export function createRemoteFileReceiver<E, R>(send: (data: string) => Effect.Ef
     return false;
   });
   return {
-    allow(maxBytes: number, mimeType?: string) {
-      const allowance: DownloadAllowance = { maxBytes, mimeType, taken: false };
+    allow(maxBytes: number, mimeType?: string, target?: DownloadTarget, requestId?: string) {
+      const allowance: DownloadAllowance = { maxBytes, mimeType, target, taken: false, requestId };
       allowances.add(allowance);
       return () => {
         allowances.delete(allowance);
       };
     },
-    watch(size: number, onProgress: (received: number, size: number) => void) {
-      const watch: DownloadWatch = { size, onProgress, transferId: null };
+    watch(size: number, onProgress: (received: number, size: number) => void, requestId?: string) {
+      const watch: DownloadWatch = { size, onProgress, transferId: null, requestId };
       watches.add(watch);
       return () => {
         watches.delete(watch);

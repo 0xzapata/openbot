@@ -4,6 +4,8 @@ function segment(value: string): string {
 
 const REMOTE_SCREEN = "/v1/remote-screen";
 
+export const WORKSPACE_FILE_EXACT_PATH_QUERY = "exact";
+
 export const TEAM_API_ROUTES = {
   analytics: "/v1/analytics",
   compatibility: "/v1/compatibility",
@@ -109,6 +111,8 @@ export const TEAM_API_ROUTES = {
     messages: (agentId: string) => `/v1/agents/${segment(agentId)}/messages`,
     reactions: (agentId: string) => `/v1/agents/${segment(agentId)}/reactions`,
     interrupt: (agentId: string) => `/v1/agents/${segment(agentId)}/interrupt`,
+    retryTurn: (agentId: string) => `/v1/agents/${segment(agentId)}/retry-turn`,
+    retryTurnOnModel: (agentId: string) => `/v1/agents/${segment(agentId)}/retry-turn/model`,
     failuresAcknowledge: (agentId: string) => `/v1/agents/${segment(agentId)}/failures/acknowledge`,
     queue: (agentId: string) => `/v1/agents/${segment(agentId)}/queue`,
     queueEdit: (agentId: string) => `/v1/agents/${segment(agentId)}/queue/edit`,

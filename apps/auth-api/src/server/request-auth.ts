@@ -1,22 +1,43 @@
 import { env, waitUntil } from "cloudflare:workers";
+import { CREDIT_MEDIA_HOST_HEADER, CREDIT_MEDIA_HOST_TOKEN_HEADER } from "@openbot/contracts/credit-media";
 import { FEEDBACK_REPOSITORY } from "@openbot/contracts/feedback";
 import { HOSTING_DEVELOPER_KEY_HEADER } from "@openbot/contracts/hosted-servers";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { Effect } from "effect";
+import { accessTokenLifetimeMs, isAccessToken } from "./access-tokens";
 import { type AccountAnalytics, createAccountAnalytics } from "./account-analytics";
 import { AccountAttribution } from "./account-attribution";
+import { signInListCache, signInNotice, withAccountLiveCredits } from "./account-live";
 import { adminTokenMatches } from "./admin-token";
 import { AgentMarketplace, AgentMarketplaceError } from "./agent-marketplace";
 import { AgentTemplates } from "./agent-templates";
 import { type FcmRelaySender, sharedFcmSender } from "./android-notification-relay";
-import { AuthOperationError, AuthService, AuthServiceError } from "./auth-service";
+import { apnsRelayParts, liveActivityLimitKey } from "./apns-relay-bindings";
+import { appsD1, appsD1Main, appsD1Reads, copyAppsCreatorProfile } from "./apps-d1";
+import {
+  AuthOperationError,
+  AuthService,
+  AuthServiceError,
+  isStrictAccountWrite,
+  readStoreReviewSignIn,
+} from "./auth-service";
+import { billingD1 } from "./billing-d1";
 import { BillingError, type BillingService } from "./billing-service";
+import { cloudflareAccessAllows } from "./cloudflare-access";
 import { CompanySignInError, CompanySignInService } from "./company-sign-in";
 import type { ContactMessageServices } from "./contact-message";
+import { type CreditMediaPayer, CreditMediaService } from "./credit-media-service";
+import { CustomServerOffers } from "./custom-server-offers";
 import { D1AuthRepository } from "./d1-auth-repository";
 import { DiscordAppError, DiscordAppService } from "./discord-app";
 import { runApiEffect } from "./effect-runtime";
-import { createContactMessageDelivery, createEmailCodeDelivery, createTeamInviteEmailDelivery } from "./email-delivery";
+import {
+  createContactMessageDelivery,
+  createEmailCodeDelivery,
+  createOwnerTransferEmailDelivery,
+  createTeamInviteEmailDelivery,
+} from "./email-delivery";
+import { ExtensionSignInError, ExtensionSignInService } from "./extension-sign-in";
 import {
   COUNT_FEEDBACK,
   DELETE_EARLIER_FEEDBACK_DAYS,
@@ -28,37 +49,68 @@ import { GitHubInstallationTokens, GitHubInstallationTokensError } from "./githu
 import { createHostedBilling } from "./hosted-billing";
 import { type HostedServerService, HostedServerServiceError } from "./hosted-server-service";
 import { HostedSiteInputError } from "./hosted-site-contract";
+import { HostedSiteStorageError } from "./hosted-site-effects";
 import { enforceHostedSiteReportRateLimit as enforceReportRateLimit } from "./hosted-site-request-policy";
 import { adoptUnlinkedHostedSites, resolveHostedSiteScope } from "./hosted-site-server";
 import { HostedSiteService } from "./hosted-site-service";
 import { JsonBodyError } from "./json-body";
-import { type ApnsRelaySender, sharedApnsSender } from "./live-activity-relay";
+import type { ApnsRelaySender } from "./live-activity-relay";
 import { MarketplaceQueryError } from "./marketplace-pagination";
 import {
   enforceMarketplaceMutation,
   type MarketplaceMutationKind,
   MarketplaceRateLimitError,
 } from "./marketplace-request-policy";
+import { mediaGatewayFromBinding } from "./media-gateway";
+import {
+  type NearIntentsOwner,
+  NearIntentsRelay,
+  NearIntentsRelayError,
+  nearIntentsRelayErrorResponse,
+} from "./near-intents-relay";
 import { Referrals } from "./referrals";
 import {
   deliverPendingRemoteAuthEvents,
+  HOST_TRUTH_UNAVAILABLE,
+  HOST_TRUTH_UNAVAILABLE_RETRY_AFTER_S,
+  inRequestAuthEventLeases,
   notifyAccountProfileChanged,
   RemoteControlPlane,
   RemoteControlPlaneError,
+  remoteSessionEndPush,
   verifyRemoteServiceSignature,
 } from "./remote-control-plane";
+import { SessionCache } from "./session-cache";
+import { sessionStartTicketOn } from "./session-start-ticket";
+import { sessionTruth } from "./session-truth";
+import { signinStore } from "./signin-d1";
 import { SkillMarketplace, SkillMarketplaceError } from "./skill-marketplace";
 import { SlackAppError, SlackAppService } from "./slack-app";
-import { requireWorkerBindings, type TeamInviteEmailDelivery, type WorkerBindings } from "./types";
+import { SOURCE_IP_RETRY_AFTER_SECONDS, sourceIpAllowances } from "./source-ip-rate-limit";
+import { tokenOwnerReadsOn } from "./token-owner-reads";
+import { truthAddBackCuts } from "./truth-add-back-cuts";
+import {
+  type OwnerTransferEmailDelivery,
+  requireWorkerBindings,
+  type SessionReads,
+  type TeamInviteEmailDelivery,
+  type WorkerBindings,
+} from "./types";
+import { WatchSessionStoreError, WatchSessions } from "./watch-sessions";
 
 function accountAnalytics(bindings: WorkerBindings): AccountAnalytics {
-  return createAccountAnalytics({
+  const analytics = createAccountAnalytics({
     clientId: bindings.OPENPANEL_CLIENT_ID,
     clientSecret: bindings.OPENPANEL_CLIENT_SECRET,
     fetch: (input, init) => fetch(input, init),
     schedule,
     database: bindings.DB,
   });
+  return withAccountLiveCredits(analytics, bindings, schedule);
+}
+
+export function requestAccountAnalytics(): AccountAnalytics {
+  return accountAnalytics(requireWorkerBindings(env));
 }
 
 export function requestAccountAttribution(): AccountAttribution {
@@ -66,14 +118,33 @@ export function requestAccountAttribution(): AccountAttribution {
   return new AccountAttribution({ database: bindings.DB, analytics: accountAnalytics(bindings) });
 }
 
+const authServices = new WeakMap<WorkerBindings, AuthService>();
+
 export function requestAuthService(): AuthService {
   const bindings = requireWorkerBindings(env);
+  const known = authServices.get(bindings);
+  if (known) return known;
+  const service = buildAuthService(bindings);
+  authServices.set(bindings, service);
+  return service;
+}
+
+function buildAuthService(bindings: WorkerBindings): AuthService {
   const exposeDevelopmentCode = bindings.AUTH_EXPOSE_DEVELOPMENT_CODE === "true";
   const analytics = accountAnalytics(bindings);
   return new AuthService({
-    repository: new D1AuthRepository(bindings.DB),
+    repository: new D1AuthRepository(bindings.DB, {
+      signin: signinStore(bindings),
+      sessionCache: new SessionCache(bindings.DB, bindings.SESSION_FEED_SHARED),
+      sessionTruth: sessionTruth(bindings, schedule),
+      remoteSessionEnds: remoteSessionEndPush(bindings, schedule),
+      ownerSharing: truthAddBackCuts(bindings).has("owner") ? "colo" : "isolate",
+    }),
+    accessTokenSecret: bindings.SITE_REPORT_HASH_SECRET,
+    accessTokenLifetimeMs: accessTokenLifetimeMs(bindings.ACCESS_TOKEN_LIFETIME_MINUTES),
     delivery: exposeDevelopmentCode ? null : createEmailCodeDelivery(bindings, analytics),
     exposeDevelopmentCode,
+    storeReviewSignIn: readStoreReviewSignIn(bindings.STORE_REVIEW_EMAIL, bindings.STORE_REVIEW_CODE),
     flushSessionRevocations: () => Effect.sync(() => schedule(deliverPendingRemoteAuthEvents(bindings, Date.now()))),
     profileChanged: (userId) => notifyAccountProfileChanged(bindings, userId, schedule),
     analytics,
@@ -83,18 +154,42 @@ export function requestAuthService(): AuthService {
       new CompanySignInService(bindings)
         .usesCompanySignIn(email)
         .pipe(Effect.mapError(() => new AuthOperationError({ message: "Account operation failed." }))),
+    sourceIpAllowances: sourceIpAllowances(bindings),
   });
 }
 
 export function requestCompanySignIn(): CompanySignInService {
   const bindings = requireWorkerBindings(env);
-  const remote = new RemoteControlPlane(bindings, { schedule });
+  const remote = lazyRemoteControlPlane(bindings);
   return new CompanySignInService(bindings, {
+    allowSourceIp: sourceIpAllowances(bindings).signIn,
     flushSessionRevocations: () => Effect.sync(() => schedule(deliverPendingRemoteAuthEvents(bindings, Date.now()))),
     revokeMembership: (actorUserId, hostId, membershipId) =>
-      remote.changeMembership(actorUserId, { hostId, membershipId, revoke: true }).pipe(Effect.asVoid),
-    joinServer: (hostId, userId, options) => remote.joinByCompanySignIn(hostId, userId, options),
+      remote().changeMembership(actorUserId, { hostId, membershipId, revoke: true }).pipe(Effect.asVoid),
+    joinServer: (hostId, userId, options) => remote().joinByCompanySignIn(hostId, userId, options),
+    sessionTruth: sessionTruth(bindings, schedule),
   });
+}
+
+export function requestExtensionSignIn(): ExtensionSignInService {
+  const bindings = requireWorkerBindings(env);
+  const allowances = sourceIpAllowances(bindings);
+  return new ExtensionSignInService(bindings, {
+    issueCode: (userId, input) => requestCompanySignIn().issueBrowserExtensionCode(userId, input),
+    allowStartIp: allowances.signIn,
+    allowPollIp: allowances.ticket,
+    notify: signInNotice(bindings, schedule),
+    listCache: signInListCache(bindings, schedule),
+  });
+}
+
+export function extensionSignInErrorResponse(error: unknown): Response {
+  if (error instanceof ExtensionSignInError) {
+    const response = apiError(error.status, error.code, error.message);
+    if (error.retryAfterSeconds !== undefined) response.headers.set("Retry-After", String(error.retryAfterSeconds));
+    return response;
+  }
+  return authErrorResponse(error);
 }
 
 export function companySignInErrorResponse(error: unknown): Response {
@@ -109,15 +204,21 @@ export function requestAvatarBucket(): R2Bucket {
 
 export function requestSkillMarketplace(): SkillMarketplace {
   const bindings = requireWorkerBindings(env);
-  return new SkillMarketplace(bindings);
+  return new SkillMarketplace({ ...bindings, DB: appsD1(bindings) }, appsD1Reads(bindings));
 }
 
 export function requestAgentMarketplace(): AgentMarketplace {
-  return new AgentMarketplace(requireWorkerBindings(env));
+  const bindings = requireWorkerBindings(env);
+  return new AgentMarketplace({ ...bindings, DB: appsD1(bindings) }, appsD1Reads(bindings));
 }
 
 export function requestAgentTemplates(): AgentTemplates {
-  return new AgentTemplates(requireWorkerBindings(env));
+  const bindings = requireWorkerBindings(env);
+  return new AgentTemplates({ ...bindings, DB: appsD1(bindings) });
+}
+
+export function requestCopyCreatorProfile(userId: string) {
+  return copyAppsCreatorProfile(requireWorkerBindings(env), userId);
 }
 
 export function requestHostedSiteScope(request: Request, userId: string) {
@@ -125,17 +226,20 @@ export function requestHostedSiteScope(request: Request, userId: string) {
 }
 
 export function requestAdoptUnlinkedHostedSites(userId: string, serverId: string) {
-  return adoptUnlinkedHostedSites(requireWorkerBindings(env).DB, userId, serverId, Date.now());
+  const bindings = requireWorkerBindings(env);
+  return adoptUnlinkedHostedSites(appsD1(bindings), userId, serverId, Date.now(), appsD1Main(bindings));
 }
 
 export function requestHostedSiteService(): HostedSiteService {
   const bindings = requireWorkerBindings(env);
   return new HostedSiteService(
-    bindings.DB,
+    appsD1(bindings),
     bindings.SITES,
     Date.now,
     bindings.SITE_REPORT_HASH_SECRET,
     bindings.SITE_LOCAL_ORIGIN,
+    bindings.SITE_UPLOAD_BATCH_READS?.trim() === "on",
+    appsD1Main(bindings),
   );
 }
 
@@ -143,8 +247,86 @@ export function requestReferrals(): Referrals {
   return new Referrals({ database: requireWorkerBindings(env).DB });
 }
 
+export function requestCreditMedia(): CreditMediaService {
+  const bindings = requireWorkerBindings(env);
+  return new CreditMediaService({
+    database: bindings.DB,
+    billing: billingD1(bindings),
+    gateway: mediaGatewayFromBinding(bindings.MEDIA_GATEWAY),
+    now: () => Date.now(),
+    analytics: accountAnalytics(bindings),
+    replicaOwnerReads: tokenOwnerReadsOn(bindings),
+  });
+}
+
+export const requestCreditMediaPayer = Effect.fn("CreditMedia.requestPayer")(function* (request: Request) {
+  const hostId = request.headers.get(CREDIT_MEDIA_HOST_HEADER);
+  const machineToken = request.headers.get(CREDIT_MEDIA_HOST_TOKEN_HEADER);
+  if (hostId || machineToken) {
+    if (!hostId || !machineToken || hostId.length > 200 || machineToken.length > 512)
+      return yield* new RemoteControlPlaneError(401, "host_unauthorized", "The host credential is invalid.");
+    yield* requestRemoteControlPlane().authenticateHost(hostId, machineToken);
+    const payer: CreditMediaPayer = { wallet: "server", serverId: hostId };
+    return { payer, actorUserId: null };
+  }
+  const user = yield* requestUser(request);
+  if (!user) return null;
+  const payer: CreditMediaPayer = { wallet: "personal", userId: user.id };
+  return { payer, actorUserId: user.id };
+});
+
+export const requestNearIntentsOwner = Effect.fn("NearIntents.requestOwner")(function* (request: Request) {
+  const hostId = request.headers.get(CREDIT_MEDIA_HOST_HEADER);
+  const machineToken = request.headers.get(CREDIT_MEDIA_HOST_TOKEN_HEADER);
+  if (hostId || machineToken) {
+    if (!hostId || !machineToken || hostId.length > 200 || machineToken.length > 512)
+      return yield* new RemoteControlPlaneError(401, "host_unauthorized", "The host credential is invalid.");
+    yield* requestRemoteControlPlane().authenticateHost(hostId, machineToken);
+    const owner: NearIntentsOwner = { kind: "server", serverId: hostId };
+    return owner;
+  }
+  const user = yield* requestUser(request);
+  if (!user) return null;
+  const owner: NearIntentsOwner = { kind: "user", userId: user.id };
+  return owner;
+});
+
+export function requestNearIntentsRelay(): NearIntentsRelay {
+  const bindings = requireWorkerBindings(env);
+  return new NearIntentsRelay({
+    database: bindings.DB,
+    partnerKey: bindings.NEAR_INTENTS_PARTNER_KEY,
+    upstream: bindings.NEAR_INTENTS_AGENT_API_URL,
+    ownerLimiter: bindings.NEAR_RELAY_RATE_LIMITER,
+    createLimiter: bindings.NEAR_CREATE_RATE_LIMITER,
+  });
+}
+
+export function nearIntentsErrorResponse(error: unknown): Response {
+  if (error instanceof NearIntentsRelayError) return nearIntentsRelayErrorResponse(error);
+  if (error instanceof RemoteControlPlaneError)
+    return nearIntentsRelayErrorResponse(new NearIntentsRelayError(error.status, error.code, error.message));
+  console.error("near-intents: the relay failed");
+  return nearIntentsRelayErrorResponse(
+    new NearIntentsRelayError(503, "wallet_service_unavailable", "The crypto wallet service is not available."),
+  );
+}
+
+export function creditMediaErrorResponse(error: unknown): Response {
+  if (error instanceof BillingError) {
+    const response = apiError(error.status, error.code, error.message);
+    if (error.code === "media_busy") response.headers.set("Retry-After", "10");
+    return response;
+  }
+  return remoteControlPlaneErrorResponse(error);
+}
+
 export function requestBillingService(): BillingService | null {
   return requestHostedBilling().billing;
+}
+
+export function requestCustomServerOffers(): CustomServerOffers {
+  return new CustomServerOffers({ database: requireWorkerBindings(env).DB, billing: requestBillingService() });
 }
 
 export function billingErrorResponse(error: unknown): Response {
@@ -167,8 +349,33 @@ export function requireSitePublishingEnabled(): void {
 }
 
 export function hostedSiteErrorResponse(error: unknown): Response {
-  if (error instanceof HostedSiteInputError) return apiError(error.status, error.code, error.message);
+  if (error instanceof HostedSiteInputError) {
+    const response = apiError(error.status, error.code, error.message);
+    if (error.retryAfterSeconds !== undefined) response.headers.set("Retry-After", String(error.retryAfterSeconds));
+    return response;
+  }
+  if (error instanceof HostedSiteStorageError) return siteStorageUnavailableResponse(error);
   return authErrorResponse(error);
+}
+
+const SITE_STORAGE_RETRY_AFTER_SECONDS = 60;
+
+function siteStorageUnavailableResponse(error: HostedSiteStorageError): Response {
+  const reference = requestFailureReference();
+  console.error("Site storage request failed:", reference, error._tag);
+  const response = json(
+    {
+      error: {
+        code: "site_storage_unavailable",
+        message:
+          "Site storage did not answer for a short time. A site that is online stays online. Try again in about 1 minute.",
+        reference,
+      },
+    },
+    503,
+  );
+  response.headers.set("Retry-After", String(SITE_STORAGE_RETRY_AFTER_SECONDS));
+  return response;
 }
 
 let githubInstallationTokens: { key: string; service: GitHubInstallationTokens } | null = null;
@@ -306,35 +513,36 @@ export function requestApnsRelay(): {
   sender: ApnsRelaySender;
   allow(hostId: string): Effect.Effect<boolean, AuthOperationError>;
   allowNotification(hostId: string): Effect.Effect<boolean, AuthOperationError>;
+  allowWidgetPush(hostId: string): Effect.Effect<boolean, AuthOperationError>;
 } | null {
-  const bindings = requireWorkerBindings(env);
-  const { APNS_PRIVATE_KEY, APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC, APNS_ORIGIN, LIVE_ACTIVITY_RATE_LIMITER } = bindings;
-  if (!APNS_PRIVATE_KEY || !APNS_KEY_ID || !APNS_TEAM_ID || !APNS_TOPIC || !LIVE_ACTIVITY_RATE_LIMITER) return null;
-  const origin = developmentApnsOrigin(APNS_ORIGIN);
-  const limit = relayLimit(LIVE_ACTIVITY_RATE_LIMITER);
+  const relay = apnsRelayParts(requireWorkerBindings(env));
+  if (!relay) return null;
+  const limit = relayLimit(relay.limiter);
   return {
-    sender: sharedApnsSender({
-      privateKey: APNS_PRIVATE_KEY.replaceAll("\\n", "\n"),
-      keyId: APNS_KEY_ID,
-      teamId: APNS_TEAM_ID,
-      topic: APNS_TOPIC,
-      ...(origin ? { origin } : {}),
-    }),
-    allow: (hostId) => limit(`host:${hostId}`),
+    sender: relay.sender,
+    allow: (hostId) => limit(liveActivityLimitKey(hostId)),
     allowNotification: (hostId) => limit(`notification:host:${hostId}`),
+    allowWidgetPush: (hostId) => limit(`widget:host:${hostId}`),
   };
 }
 
 export function requestFcmRelay(): {
   sender: FcmRelaySender;
   allowNotification(hostId: string): Effect.Effect<boolean, AuthOperationError>;
+  allowWearPush(hostId: string): Effect.Effect<boolean, AuthOperationError>;
+  allowLiveUpdate(hostId: string): Effect.Effect<boolean, AuthOperationError>;
 } | null {
   const { FCM_SERVICE_ACCOUNT, LIVE_ACTIVITY_RATE_LIMITER } = requireWorkerBindings(env);
   if (!FCM_SERVICE_ACCOUNT || !LIVE_ACTIVITY_RATE_LIMITER) return null;
   const sender = sharedFcmSender(FCM_SERVICE_ACCOUNT);
   if (!sender) return null;
   const limit = relayLimit(LIVE_ACTIVITY_RATE_LIMITER);
-  return { sender, allowNotification: (hostId) => limit(`notification:host:${hostId}`) };
+  return {
+    sender,
+    allowNotification: (hostId) => limit(`notification:host:${hostId}`),
+    allowWearPush: (hostId) => limit(`wear:host:${hostId}`),
+    allowLiveUpdate: (hostId) => limit(`live-update:host:${hostId}`),
+  };
 }
 
 function relayLimit(limiter: RateLimit) {
@@ -343,10 +551,6 @@ function relayLimit(limiter: RateLimit) {
       try: () => limiter.limit({ key }),
       catch: () => new AuthOperationError({ message: "Account operation failed." }),
     }).pipe(Effect.map((result) => result.success));
-}
-
-function developmentApnsOrigin(value: string | undefined): string | undefined {
-  return value && /^http:\/\/127\.0\.0\.1:\d+\/__dev\/apns$/u.test(value) ? value : undefined;
 }
 
 export function enforceMarketplaceMutationRateLimit(kind: MarketplaceMutationKind, principal: string) {
@@ -362,10 +566,14 @@ export function marketplaceErrorResponse(error: unknown): Response {
   return skillErrorResponse(error);
 }
 
-export function requestUser(request: Request) {
-  const token = bearerToken(request);
-  if (!token) return Effect.succeed(null);
-  return requestAuthService().authenticate(token);
+export function requestUser(request: Request, reads: SessionReads = "replica") {
+  const credential = bearerCredential(request);
+  if (!credential) return Effect.succeed(null);
+  const checked = isStrictAccountWrite(request.method, new URL(request.url).pathname) ? "strict" : reads;
+  const service = requestAuthService();
+  return isAccessToken(credential)
+    ? service.authenticateAccessToken(credential, checked)
+    : service.authenticate(credential, checked);
 }
 
 export function skillErrorResponse(error: unknown): Response {
@@ -379,23 +587,45 @@ export function skillErrorResponse(error: unknown): Response {
   return authErrorResponse(error);
 }
 
+const adminRequestAllowed = Effect.fn("Auth.adminRequestAllowed")(function* (
+  request: Request,
+  token: (bindings: WorkerBindings) => string | undefined,
+) {
+  const bindings = requireWorkerBindings(env);
+  if (!(yield* adminTokenMatches(token(bindings), bearerToken(request)))) return false;
+  return yield* cloudflareAccessAllows(bindings, request);
+});
+
 export const requireSkillsAdmin = Effect.fn("Auth.requireSkillsAdmin")(function* (request: Request) {
-  return yield* adminTokenMatches(requireWorkerBindings(env).SKILLS_ADMIN_TOKEN, bearerToken(request));
+  return yield* adminRequestAllowed(request, (bindings) => bindings.SKILLS_ADMIN_TOKEN);
 });
 
 export const requireOperationsAdmin = Effect.fn("Auth.requireOperationsAdmin")(function* (request: Request) {
-  return yield* adminTokenMatches(requireWorkerBindings(env).SITE_OPERATIONS_ADMIN_TOKEN, bearerToken(request));
+  return yield* adminRequestAllowed(request, (bindings) => bindings.SITE_OPERATIONS_ADMIN_TOKEN);
 });
 
 export const requireServerClaimsAdmin = Effect.fn("Auth.requireServerClaimsAdmin")(function* (request: Request) {
-  return yield* adminTokenMatches(requireWorkerBindings(env).SERVER_CLAIMS_ADMIN_TOKEN, bearerToken(request));
+  return yield* adminRequestAllowed(request, (bindings) => bindings.SERVER_CLAIMS_ADMIN_TOKEN);
+});
+
+export const enforceInvitePreviewRateLimit = Effect.fn("RemoteInvites.enforcePreviewRateLimit")(function* (
+  sourceIp: string,
+) {
+  if (yield* sourceIpAllowances(requireWorkerBindings(env)).signIn(`invite-preview:ip:${sourceIp}`)) return;
+  return yield* new AuthServiceError(
+    429,
+    "rate_limited",
+    "Too many requests. Try again later.",
+    SOURCE_IP_RETRY_AFTER_SECONDS,
+  );
 });
 
 export function requestContactMessageServices(): ContactMessageServices {
   const bindings = requireWorkerBindings(env);
   return {
-    repository: new D1AuthRepository(bindings.DB),
+    repository: new D1AuthRepository(bindings.DB, { signin: signinStore(bindings) }),
     now: () => Date.now(),
+    allowSourceIp: sourceIpAllowances(bindings).contact,
     delivery: () => createContactMessageDelivery(bindings, accountAnalytics(bindings)),
   };
 }
@@ -405,8 +635,54 @@ export function requestTeamInviteEmailDelivery(): TeamInviteEmailDelivery | null
   return createTeamInviteEmailDelivery(bindings, accountAnalytics(bindings));
 }
 
+export function requestOwnerTransferEmailDelivery(): OwnerTransferEmailDelivery | null {
+  const bindings = requireWorkerBindings(env);
+  return createOwnerTransferEmailDelivery(bindings, accountAnalytics(bindings));
+}
+
+const remoteControlPlanes = new WeakMap<WorkerBindings, RemoteControlPlane>();
+
+function sharedRemoteControlPlane(bindings: WorkerBindings): RemoteControlPlane {
+  if (!inRequestAuthEventLeases()) return new RemoteControlPlane(bindings, { schedule });
+  const known = remoteControlPlanes.get(bindings);
+  if (known) return known;
+  const remote = new RemoteControlPlane(bindings, { schedule });
+  remoteControlPlanes.set(bindings, remote);
+  return remote;
+}
+
 export function requestRemoteControlPlane(): RemoteControlPlane {
-  return new RemoteControlPlane(requireWorkerBindings(env), { schedule });
+  return sharedRemoteControlPlane(requireWorkerBindings(env));
+}
+
+export function requestSessionStartTicketOn(): boolean {
+  return sessionStartTicketOn(requireWorkerBindings(env));
+}
+
+function lazyRemoteControlPlane(bindings: WorkerBindings): () => RemoteControlPlane {
+  let remote: RemoteControlPlane | null = null;
+  return () => {
+    remote ??= sharedRemoteControlPlane(bindings);
+    return remote;
+  };
+}
+
+export function requestWatchSessions(): WatchSessions {
+  const bindings = requireWorkerBindings(env);
+  const limiter = bindings.WATCH_TICKET_RATE_LIMITER;
+  return new WatchSessions({
+    database: bindings.DB,
+    now: () => Date.now(),
+    sessionTruth: sessionTruth(bindings, schedule),
+    issueTicket: (input) => Effect.suspend(() => requestRemoteControlPlane().issueWatchTicket(input)),
+    allowTicket: limiter
+      ? (watchSessionId) =>
+          Effect.tryPromise({
+            try: () => limiter.limit({ key: `watch:${watchSessionId}` }),
+            catch: () => new WatchSessionStoreError({}),
+          }).pipe(Effect.map((result) => result.success))
+      : null,
+  });
 }
 
 export function requestHostedServerService(request?: Request): HostedServerService {
@@ -415,12 +691,13 @@ export function requestHostedServerService(request?: Request): HostedServerServi
 
 function requestHostedBilling(developerKey: string | null = null) {
   const bindings = requireWorkerBindings(env);
-  const remote = new RemoteControlPlane(bindings, { schedule });
+  const remote = lazyRemoteControlPlane(bindings);
   return createHostedBilling(bindings, {
-    removeHost: (ownerUserId, hostId) => remote.deleteHost(ownerUserId, hostId),
+    removeHost: (ownerUserId, hostId) => remote().deleteHost(ownerUserId, hostId),
     developerKey,
-    planChanged: (hostId) => remote.planChanged(hostId),
-    licenseChanged: (userId) => remote.licenseChanged(userId),
+    planChanged: (hostId) => remote().planChanged(hostId),
+    licenseChanged: (userId) => remote().licenseChanged(userId),
+    flushSessionRevocations: () => Effect.sync(() => schedule(deliverPendingRemoteAuthEvents(bindings, Date.now()))),
     schedule,
   });
 }
@@ -444,8 +721,12 @@ export function verifyRemoteServiceRequest(request: Request, body: string) {
 }
 
 export function remoteControlPlaneErrorResponse(error: unknown): Response {
-  if (error instanceof RemoteControlPlaneError) return apiError(error.status, error.code, error.message);
-  return authErrorResponse(error);
+  if (!(error instanceof RemoteControlPlaneError)) return authErrorResponse(error);
+  const response = apiError(error.status, error.code, error.message);
+  if (error.code === HOST_TRUTH_UNAVAILABLE) {
+    response.headers.set("Retry-After", String(HOST_TRUTH_UNAVAILABLE_RETRY_AFTER_S));
+  }
+  return response;
 }
 
 export function githubRouteErrorResponse(error: unknown): Response {
@@ -477,11 +758,16 @@ export function discordAppErrorResponse(error: unknown): Response {
   return authErrorResponse(error);
 }
 
-export function bearerToken(request: Request): string | null {
+export function bearerCredential(request: Request): string | null {
   const authorization = request.headers.get("Authorization");
   if (!authorization?.startsWith("Bearer ")) return null;
   const token = authorization.slice("Bearer ".length);
   return token && token.length <= 512 ? token : null;
+}
+
+export function bearerToken(request: Request): string | null {
+  const token = bearerCredential(request);
+  return token && !isAccessToken(token) ? token : null;
 }
 
 export function json(value: unknown, status = 200): Response {
@@ -518,12 +804,16 @@ export function authErrorResponse(error: unknown): Response {
     }
     return response;
   }
-  const reference = `auth/${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  const reference = requestFailureReference();
   console.error("Account service request failed:", reference, errorType(error));
   return json(
     { error: { code: "internal_error", message: "The account service could not complete the request.", reference } },
     500,
   );
+}
+
+function requestFailureReference(): string {
+  return `auth/${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }
 
 function errorType(error: unknown): string {

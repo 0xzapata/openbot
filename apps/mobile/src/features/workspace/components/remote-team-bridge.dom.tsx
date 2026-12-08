@@ -2,11 +2,13 @@
 
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { TEAM_WEB_CLIENT_PROTOCOL } from "@openbot/contracts/team-protocol/current";
+import { decodeSyncClientMessage, type SyncClientMessage } from "@openbot/contracts/team-protocol/sync-v1";
 import { sourceText } from "@openbot/i18n/source";
 import {
   createRemoteTeamPeer,
   decodeRemoteTeamCommand,
   type RemoteTeamCommandResult,
+  type RemoteTeamEvent,
   type RemoteTeamPeerActions,
 } from "@openbot/team-client/remote-peer";
 import { createTeamRequestId } from "@openbot/team-client/request-id";
@@ -27,11 +29,16 @@ export type RemoteTeamBridgeHandle = {
   setActive: (active: BridgeJson) => void;
   networkChanged: (value: BridgeJson) => void;
   cancelUpload: (value: BridgeJson) => void;
+  sendSync: (message: BridgeJson) => void;
 };
 
-interface RemoteTeamBridgeProps extends RemoteTeamPeerActions {
+interface RemoteTeamBridgeProps extends Omit<RemoteTeamPeerActions, "onTeamEvent"> {
   ref?: Ref<RemoteTeamBridgeHandle>;
   active: boolean;
+  signalHomeHostId: string;
+  signalHomeUrl: string | null;
+  onSignalHome: (hostId: string, signalUrl: string) => Promise<void>;
+  onTeamEvents: (hostId: string, events: RemoteTeamEvent[]) => Promise<void>;
   onCommandResult: (result: RemoteTeamCommandResult) => Promise<void>;
   onReady?: () => Promise<void>;
   onBrowserViewEvent?: (event: BrowserViewBridgeEvent) => Promise<void>;
@@ -40,6 +47,31 @@ interface RemoteTeamBridgeProps extends RemoteTeamPeerActions {
 }
 
 const KNOWN_COMMAND_LIMIT = 1_000;
+const TEAM_EVENT_BATCH_MS = 16;
+
+function createTeamEventBatch(
+  deliver: (hostId: string, events: RemoteTeamEvent[]) => Promise<void>,
+  failed: () => void,
+) {
+  let pending: { hostId: string; events: RemoteTeamEvent[] }[] = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    const runs = pending;
+    pending = [];
+    for (const run of runs) void deliver(run.hostId, run.events).catch(failed);
+  };
+  return {
+    push(hostId: string, event: RemoteTeamEvent) {
+      const last = pending.at(-1);
+      if (last?.hostId === hostId) last.events.push(event);
+      else pending.push({ hostId, events: [event] });
+      timer ??= setTimeout(flush, TEAM_EVENT_BATCH_MS);
+    },
+    flush,
+  };
+}
 
 function requestError(body: unknown): string {
   return isDynamicRecord(body) && isString(body.error) && body.error
@@ -50,26 +82,56 @@ function requestError(body: unknown): string {
 export default function RemoteTeamBridge({
   ref,
   active,
+  signalHomeHostId,
+  signalHomeUrl,
+  onSignalHome,
   onCommandResult,
   onReady,
   onBrowserViewEvent,
   onRemoteDesktopEvent,
+  onTeamEvents,
   ...callbacks
 }: RemoteTeamBridgeProps) {
+  const teamEvents = useRef(onTeamEvents);
+  teamEvents.current = onTeamEvents;
+  const knownSignalHome = useRef(signalHomeUrl ? { hostId: signalHomeHostId, signalUrl: signalHomeUrl } : null);
+  const signalHomeSaved = useRef(onSignalHome);
+  signalHomeSaved.current = onSignalHome;
+  const runtime = useRef<ReturnType<typeof createRemoteTeamPeer> | null>(null);
+  const eventBatch = useRef<ReturnType<typeof createTeamEventBatch> | null>(null);
+  eventBatch.current ??= createTeamEventBatch(
+    (hostId, events) => teamEvents.current(hostId, events),
+    () => runtime.current?.eventsFailed(),
+  );
+  const pendingEvents = eventBatch.current;
   const browserViewEvent = useRef(onBrowserViewEvent);
   browserViewEvent.current = onBrowserViewEvent;
   const remoteDesktopEvent = useRef(onRemoteDesktopEvent);
   remoteDesktopEvent.current = onRemoteDesktopEvent;
   const browserView = useRef<ReturnType<typeof createBrowserViewBridge> | null>(null);
   const remoteDesktop = useRef<ReturnType<typeof createRemoteDesktopRelay> | null>(null);
-  const actions = useRef<RemoteTeamPeerActions>(callbacks);
+  const queueTeamEvent = async (hostId: string, event: RemoteTeamEvent) => pendingEvents.push(hostId, event);
+  const afterTeamEvents = <Args extends unknown[]>(callback: ((...args: Args) => Promise<void>) | undefined) =>
+    callback &&
+    (async (...args: Args) => {
+      pendingEvents.flush();
+      await callback(...args);
+    });
+  const actions = useRef<RemoteTeamPeerActions>({ ...callbacks, onTeamEvent: queueTeamEvent });
   actions.current = {
     ...callbacks,
+    onTeamEvent: queueTeamEvent,
+    onUploadProgress: afterTeamEvents(callbacks.onUploadProgress),
+    onDownloadProgress: afterTeamEvents(callbacks.onDownloadProgress),
+    onAccountProfileChanged: afterTeamEvents(callbacks.onAccountProfileChanged),
+    onAccountServersChanged: afterTeamEvents(callbacks.onAccountServersChanged),
+    onSyncEvent: afterTeamEvents(callbacks.onSyncEvent),
     onHostStreamData: (data) => {
       browserView.current?.receive(data);
       remoteDesktop.current?.receive(data);
     },
     onConnectionUpdate: async (update) => {
+      pendingEvents.flush();
       if (update.state !== "online") {
         browserView.current?.disconnect(update.message);
         remoteDesktop.current?.disconnect(update.message);
@@ -77,8 +139,19 @@ export default function RemoteTeamBridge({
       await callbacks.onConnectionUpdate(update);
     },
   };
-  const runtime = useRef<ReturnType<typeof createRemoteTeamPeer> | null>(null);
-  if (!runtime.current) runtime.current = createRemoteTeamPeer(actions, { clientProtocol: TEAM_WEB_CLIENT_PROTOCOL });
+  if (!runtime.current)
+    runtime.current = createRemoteTeamPeer(actions, {
+      clientProtocol: TEAM_WEB_CLIENT_PROTOCOL,
+      clientKind: "phone",
+      signalHomes: {
+        get: (hostId) => (knownSignalHome.current?.hostId === hostId ? knownSignalHome.current.signalUrl : undefined),
+        set: (hostId, signalUrl) => {
+          if (knownSignalHome.current?.hostId === hostId && knownSignalHome.current.signalUrl === signalUrl) return;
+          knownSignalHome.current = { hostId, signalUrl };
+          void signalHomeSaved.current(hostId, signalUrl).catch(() => undefined);
+        },
+      },
+    });
   const peer = runtime.current;
   if (!browserView.current)
     browserView.current = createBrowserViewBridge(
@@ -109,7 +182,10 @@ export default function RemoteTeamBridge({
   const runCommands = useRef<((commands: unknown) => void) | null>(null);
   if (!runCommands.current) {
     const knownCommandIds = new Set<string>();
-    const answer = (result: RemoteTeamCommandResult) => void commandResult.current(result);
+    const answer = (result: RemoteTeamCommandResult) => {
+      pendingEvents.flush();
+      void commandResult.current(result);
+    };
     runCommands.current = (commands) => {
       if (!Array.isArray(commands)) return;
       for (const value of commands) {
@@ -136,9 +212,20 @@ export default function RemoteTeamBridge({
       peer.setActive(value);
     };
   const setActive = applyActive.current;
-  const networkChanged = useRef(() => peer.networkMoved()).current;
+  const networkChanged = useRef((change: BridgeJson) =>
+    change === "changed" ? peer.networkChanged() : peer.networkMoved(),
+  ).current;
   const cancelUpload = useRef(() => {
     void peer.cancelUpload().catch(() => undefined);
+  }).current;
+  const sendSync = useRef((value: unknown) => {
+    let message: SyncClientMessage | null;
+    try {
+      message = decodeSyncClientMessage(value);
+    } catch {
+      message = null;
+    }
+    if (message) void peer.sendSync(message).catch(() => undefined);
   }).current;
 
   useDOMImperativeHandle<RemoteTeamBridgeHandle>(
@@ -150,8 +237,9 @@ export default function RemoteTeamBridge({
       setActive,
       networkChanged,
       cancelUpload,
+      sendSync,
     }),
-    [views, desktopStreams, teamCommands, setActive, networkChanged, cancelUpload],
+    [views, desktopStreams, teamCommands, setActive, networkChanged, cancelUpload, sendSync],
   );
 
   const readySent = useRef(false);
@@ -173,11 +261,12 @@ export default function RemoteTeamBridge({
 
   useEffect(
     () => () => {
+      pendingEvents.flush();
       browserView.current?.disconnect(null);
       remoteDesktop.current?.disconnect(null);
       void peer.dispose();
     },
-    [peer],
+    [peer, pendingEvents],
   );
   return null;
 }

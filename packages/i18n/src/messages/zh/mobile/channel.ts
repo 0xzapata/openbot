@@ -42,6 +42,9 @@ export const messages = {
   "mobile.channel.chat.deletedNotice": "已删除的频道。仅供预览。",
   "mobile.channel.chat.waitBusy": "等待中 - {name} 正在 {channel} 中工作",
   "mobile.channel.chat.waitFull": "等待中 - 正在运行的任务结束后 {name} 将开始",
+  "mobile.channel.chat.waitPlace": "等待中 - 有空位后 {name} 将开始。正在工作：{working}",
+  "mobile.channel.chat.waitFolder": "等待中 - {holder} 先于 {name} 使用文件夹 {folder}",
+  "mobile.channel.chat.waitBrowser": "等待中 - {holder} 先于 {name} 使用浏览器",
   "mobile.channel.records.connect": "连接到服务器后才能编辑该频道。",
   "mobile.channel.records.loadFailed": "无法加载频道设置。",
   "mobile.channel.records.gone": "该项目已不可用。",
@@ -77,6 +80,8 @@ export const messages = {
   "mobile.channel.form.deselectAll": "取消全选",
   "mobile.channel.form.memories": "记忆",
   "mobile.channel.form.routines": "自动化任务",
+  "mobile.channel.folders.description": "{channel} 的所有成员都可以在这些文件夹中更改文件和运行命令。",
+  "mobile.channel.folders.removeBody": "{channel} 的成员不能再更改 {folder} 中的文件",
   "mobile.channel.form.deleteTitle": "删除频道？",
   "mobile.channel.form.deleteBody":
     "这会停止该频道。它的历史记录会留在“已删除的频道”中，仅供预览，你可以从那里恢复。成员助手会保留。",

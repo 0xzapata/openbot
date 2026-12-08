@@ -14,6 +14,7 @@ const RESTART_REASON_LABELS: Record<string, AppTextKey> = {
   "update-operation": "server.update.reason.updateOperation",
   initialization: "server.update.reason.initialization",
   "content-post": "server.update.reason.contentPost",
+  "open-question": "server.update.reason.openQuestion",
 };
 
 export function restartReasonKey(reason: string): AppTextKey {

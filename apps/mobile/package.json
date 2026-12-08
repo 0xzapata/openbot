@@ -1,7 +1,7 @@
 {
   "name": "@openbot/mobile",
   "main": "expo-router/entry",
-  "version": "1.4.12",
+  "version": "1.4.16",
   "expo": {
     "install": {
       "exclude": [
@@ -9,11 +9,22 @@
       ]
     },
     "autolinking": {
+      "ios": {
+        "exclude": [
+          "expo-background-task",
+          "expo-task-manager",
+          "unimodules-app-loader"
+        ],
+        "buildFromSource": [
+          "expo-camera"
+        ]
+      },
       "android": {
         "buildFromSource": [
           "expo-splash-screen",
           "expo-ui",
-          "expo-image"
+          "expo-image",
+          "expo-camera"
         ]
       }
     }
@@ -27,6 +38,7 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
+    "@bacons/apple-targets": "5.0.0",
     "@config-plugins/react-native-webrtc": "15.0.2",
     "@expo/metro-runtime": "~58.0.17",
     "@expo/ui": "~58.0.28",
@@ -48,6 +60,8 @@
     "effect": "catalog:",
     "expo": "~58.0.25",
     "expo-application": "~58.1.2",
+    "expo-asset": "~58.0.21",
+    "expo-background-task": "~58.0.13",
     "expo-blur": "~58.0.6",
     "expo-build-properties": "~58.0.12",
     "expo-camera": "~58.0.14",
@@ -68,6 +82,7 @@
     "expo-linking": "~58.0.17",
     "expo-local-authentication": "~58.0.3",
     "expo-localization": "~58.0.5",
+    "expo-location": "~58.0.22",
     "expo-media-library": "~58.0.14",
     "expo-network": "~58.0.5",
     "expo-notifications": "~58.1.9",
@@ -79,14 +94,16 @@
     "expo-status-bar": "~58.0.5",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "expo-task-manager": "~58.0.14",
     "expo-updates": "~58.0.22",
     "expo-video": "~58.0.14",
     "expo-web-browser": "~58.0.8",
     "expo-widgets": "~58.0.28",
     "heroui-native": "^1.0.11",
     "katex": "catalog:",
-    "lucide-react-native": "^1.73.0",
+    "lucide-react-native": "^1.84.0",
     "marked": "catalog:",
+    "marked-cjk-friendly": "catalog:",
     "mermaid": "catalog:",
     "pdfjs-dist": "catalog:",
     "react": "19.3.0",

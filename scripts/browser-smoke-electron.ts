@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { constants } from "node:fs";
 import { mkdir, mkdtemp, open, readFile, rm, utimes, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { BrowserBounds } from "@openbot/contracts/ipc";
@@ -35,6 +35,7 @@ const actionNavigationReleased = new Promise<void>((resolve) => {
   releaseActionNavigation = resolve;
 });
 let browserToolCall = 0;
+let stuckTakeoverLoads = 0;
 const recordedIdentityAgents: Record<string, string> = {};
 
 interface PersistenceSnapshot {
@@ -44,8 +45,25 @@ interface PersistenceSnapshot {
   indexedDb: string | null;
 }
 
+const stalledResponses: ServerResponse[] = [];
+
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  if (url.pathname === "/takeover-stuck") {
+    stuckTakeoverLoads += 1;
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    response.end(
+      `<input aria-label="Code" id="code"><script>window.loadNumber = ${stuckTakeoverLoads};${
+        stuckTakeoverLoads === 1 ? "setTimeout(() => { for (;;) {} }, 300);" : ""
+      }</script>`,
+    );
+    return;
+  }
+  if (url.pathname === "/takeover-healthy") {
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    response.end(`<input aria-label="Code" id="code">`);
+    return;
+  }
   if (url.pathname === "/focus-navigation") {
     response.setHeader("content-type", "text/html; charset=utf-8");
     response.end(`<input aria-label="Search" autofocus><a href="/focus-navigation?next">Next page</a>`);
@@ -126,6 +144,16 @@ const server = createServer((request, response) => {
       "content-disposition": 'attachment; filename="openbot-smoke.txt"',
     });
     response.end("local download");
+    return;
+  }
+  if (url.pathname === "/stalled-download") {
+    response.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "content-length": "1048576",
+      "content-disposition": 'attachment; filename="openbot-stalled.bin"',
+    });
+    response.write("stalled download");
+    setTimeout(() => response.destroy(), 30_000).unref();
     return;
   }
   if (url.pathname === "/settle") {
@@ -402,6 +430,15 @@ const server = createServer((request, response) => {
     );
     return;
   }
+  if (url.pathname === "/stalled-load") {
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    response.end(`<!doctype html><main>Stalled page</main><img src="/stalled-image">`);
+    return;
+  }
+  if (url.pathname === "/stalled-image") {
+    stalledResponses.push(response);
+    return;
+  }
   if (url.pathname === "/redirect-image") {
     setTimeout(() => response.end(), 300);
     return;
@@ -479,6 +516,9 @@ const server = createServer((request, response) => {
     </script>`);
 });
 
+const HANG_LIMIT_MS = 10 * 60_000;
+const STALLED_DOWNLOAD_MS = 5_000;
+
 const SCENARIOS = [
   "identity",
   "background",
@@ -491,8 +531,11 @@ const SCENARIOS = [
   "live-view",
   "secret-handoff",
   "popups",
+  "agent-tab-background",
   "redirect-navigation",
+  "stalled-open",
   "cookie-banner",
+  "takeover-stuck-page",
 ];
 
 void main().catch((error) => {
@@ -523,7 +566,7 @@ async function main(): Promise<void> {
   const hardTimeout = setTimeout(() => {
     process.stderr.write("BrowserHost smoke test timed out.\n");
     app.exit(1);
-  }, 180_000);
+  }, HANG_LIMIT_MS);
 
   try {
     if (persistencePhase) {
@@ -552,6 +595,7 @@ async function main(): Promise<void> {
       recordingDurationMs: 500,
       recordingMaxConcurrent: 1,
       recordingMaxAggregateBytes: 100 * 1024 * 1024,
+      downloadStallMs: STALLED_DOWNLOAD_MS,
     });
     if (!scenario || scenario === "background") await runBackgroundScenario(browser, origin);
     await runCauseEffect(browser.setVisible({ visible: true, bounds: { x: 0, y: 0, width: 800, height: 600 } }));
@@ -570,14 +614,20 @@ async function main(): Promise<void> {
           if (amazonLive) await runAmazonLiveProbe(browser);
         } else if (scenario === "popups") {
           await runPopupScenario(browser, origin);
+        } else if (scenario === "agent-tab-background") {
+          await runAgentTabBackgroundScenario(browser, origin);
         } else if (scenario === "secret-handoff") {
           await runSecretHandoffScenario(browser, origin);
         } else if (scenario === "tool-boundary") {
           await runToolBoundaryScenario(browser, origin);
         } else if (scenario === "redirect-navigation") {
           await runRedirectNavigationScenario(browser, origin);
+        } else if (scenario === "stalled-open") {
+          await runStalledOpenScenario(browser, origin);
         } else if (scenario === "typing-focus") {
           await runTypingFocusScenario(browser, origin);
+        } else if (scenario === "takeover-stuck-page") {
+          await runStuckPageTakeoverScenario(browser, origin);
         } else if (scenario === "cookie-banner") {
           await runCookieBannerScenario(browser, origin);
         } else {
@@ -608,6 +658,7 @@ async function main(): Promise<void> {
       return;
     }
     await runTypingFocusScenario(browser, origin);
+    await runStuckPageTakeoverScenario(browser, origin);
     const documentChangedTabs: string[] = [];
     const retainedDocumentChanges: Array<{ tabId: string; documentIds: ReadonlySet<string> }> = [];
     browser.onDocumentChanged((tabId, documentIds) => {
@@ -670,6 +721,7 @@ async function main(): Promise<void> {
 
     await runDoubleClickScenario(browser, origin);
     await runRedirectNavigationScenario(browser, origin);
+    await runStalledOpenScenario(browser, origin);
     const v2Tab = await runCauseEffect(browser.open(`${origin}/v2`, "smoke-thread", "smoke-bot"));
     const v2Contents = webContents
       .getAllWebContents()
@@ -1583,6 +1635,49 @@ async function main(): Promise<void> {
         browser.listTabs().find((candidate) => candidate.id === v2Tab.id)?.diagnosticErrorCount ?? 0;
       return changedEventCount > changesBeforeDiagnosticError && currentErrors > errorsBeforeDiagnosticError;
     }, "the diagnostic error count to change");
+    const changesBeforeErrorBurst = changedEventCount;
+    let lastBurstErrorCount = -1;
+    const stopBurstWatch = browser.onChanged((tabs) => {
+      lastBurstErrorCount = tabs.find((candidate) => candidate.id === v2Tab.id)?.diagnosticErrorCount ?? 0;
+    });
+    await v2Contents.executeJavaScript(
+      "for (let index = 0; index < 2000; index += 1) console.error('smoke burst ' + index); true",
+      true,
+    );
+    const listedBurstErrorCount = () =>
+      browser.listTabs().find((candidate) => candidate.id === v2Tab.id)?.diagnosticErrorCount ?? 0;
+    await waitFor(
+      async () =>
+        changedEventCount > changesBeforeErrorBurst &&
+        listedBurstErrorCount() > errorsBeforeDiagnosticError &&
+        lastBurstErrorCount === listedBurstErrorCount(),
+      "the last tab update to carry the full error count",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    stopBurstWatch();
+    if (lastBurstErrorCount !== listedBurstErrorCount()) {
+      throw new Error(
+        `The last tab update had ${lastBurstErrorCount} errors, but the tab has ${listedBurstErrorCount()}.`,
+      );
+    }
+    const burstChanges = changedEventCount - changesBeforeErrorBurst;
+    if (burstChanges > 20) throw new Error(`A burst of 2000 console errors sent ${burstChanges} tab updates.`);
+    const urlBeforeBurst = v2Contents.getURL();
+    const changesBeforeUrlBurst = changedEventCount;
+    let lastBurstUrl = "";
+    const stopUrlBurstWatch = browser.onChanged((tabs) => {
+      lastBurstUrl = tabs.find((candidate) => candidate.id === v2Tab.id)?.url ?? "";
+    });
+    await v2Contents.executeJavaScript(
+      "const startUrl = location.href; const startTitle = document.title; for (let index = 0; index < 100; index += 1) { history.replaceState(history.state, '', '?burst=' + index); document.title = 'smoke burst ' + index; } history.replaceState(history.state, '', startUrl); document.title = startTitle; true",
+      true,
+    );
+    await waitFor(async () => lastBurstUrl === urlBeforeBurst, "the last tab update to carry the URL after the burst");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    stopUrlBurstWatch();
+    const urlBurstChanges = changedEventCount - changesBeforeUrlBurst;
+    if (urlBurstChanges > 20)
+      throw new Error(`A burst of 100 URL and title changes sent ${urlBurstChanges} tab updates.`);
     const oversizedEnvironment = await callBrowserTool(browser, "set_environment", {
       tabId: v2Tab.id,
       preset: "custom",
@@ -1722,7 +1817,10 @@ async function main(): Promise<void> {
       url: `${origin}/stalled-document`,
       timeoutMs: 500,
     });
-    if (stalledNavigation.success) throw new Error("V2 stalled navigation did not time out.");
+    if (!stalledNavigation.success || toolTextPayload(stalledNavigation)?.loading !== true)
+      throw new Error(
+        `V2 navigation to a committed document that still loads did not return it as loading: ${toolError(stalledNavigation)}`,
+      );
     const stalledSnapshotStartedAt = Date.now();
     const stalledSnapshot = await callBrowserTool(browser, "snapshot", { tabId: stalledTab.id });
     const stalledSnapshotMs = Date.now() - stalledSnapshotStartedAt;
@@ -1769,7 +1867,7 @@ async function main(): Promise<void> {
     }
     const timedNavigation = await callBrowserTool(browser, "navigate", {
       tabId: waitTab.id,
-      url: `${origin}/slow-document?serialized`,
+      url: `${origin}/stalled-image?uncommitted-navigation`,
       timeoutMs: 10,
     });
     if (timedNavigation.success || !toolError(timedNavigation).includes("timed out")) {
@@ -1973,6 +2071,26 @@ async function main(): Promise<void> {
     await expectDownloadedFile(await secondDownload, join(downloadsRoot, "openbot-smoke (2).txt"), "second");
     process.stdout.write("BrowserHost: download passed.\n");
 
+    const stalledDownloads = trackDownloads(downloadContents, 4, "the stalled browser downloads");
+    for (let index = 0; index < 4; index += 1) downloadContents.downloadURL(`${origin}/stalled-download?n=${index}`);
+    await stalledDownloads.started;
+    downloadContents.downloadURL(`${origin}/download?refused=1`);
+    const stalledStates = (await stalledDownloads.done).map((finished) => finished.state);
+    if (stalledStates.some((state) => state !== "cancelled")) {
+      throw new Error(`Stalled browser downloads did not stop: ${stalledStates.join(", ")}.`);
+    }
+    const freedDownloadSnapshot = await runCauseEffect(browser.snapshot(downloadPage.id));
+    const freedDownload = freedDownloadSnapshot.elements.find((element) => element.name === "Download");
+    if (!freedDownload) throw new Error("Download link disappeared after the stalled downloads.");
+    const thirdDownload = nextDownloadDone(downloadContents, "the browser download after the stalled downloads");
+    await runCauseEffect(
+      browser.act(downloadPage.id, freedDownloadSnapshot.revision, {
+        type: "click",
+        ref: freedDownload.ref,
+      }),
+    );
+    await expectDownloadedFile(await thirdDownload, join(downloadsRoot, "openbot-smoke (3).txt"), "third");
+
     const toolResult = await runCauseEffect(
       browser.handleDynamicTool({
         threadId: "smoke-thread",
@@ -1985,8 +2103,17 @@ async function main(): Promise<void> {
       }),
     );
     if (!toolResult.success) throw new Error("Dynamic browser tool failed.");
+    const downloadNotes = JSON.stringify(toolResult.contentItems);
+    if (!downloadNotes.includes("Download refused: 4 downloads are already in progress")) {
+      throw new Error("A fifth download was not refused while 4 downloads stalled.");
+    }
+    if (!downloadNotes.includes("the site sent no data")) {
+      throw new Error("The agent did not get a note that the stalled downloads stopped.");
+    }
+    process.stdout.write("BrowserHost: stalled download release passed.\n");
     await runToolBoundaryScenario(browser, origin);
     await runPopupScenario(browser, origin);
+    await runAgentTabBackgroundScenario(browser, origin);
     await runSecretHandoffScenario(browser, origin);
     await runCookieBannerScenario(browser, origin);
     if (!controlPhases.includes("open:acting") || !controlPhases.includes("open:waiting")) {
@@ -2101,6 +2228,53 @@ async function main(): Promise<void> {
     if (server.listening) server.close();
     if (!configuredRoot) await rm(temporaryRoot, { recursive: true, force: true });
     app.quit();
+  }
+}
+
+async function runStuckPageTakeoverScenario(browser: BrowserHost, origin: string): Promise<void> {
+  const typeIntoTakeover = async (contents: WebContents): Promise<string> => {
+    contents.focus();
+    await contents.executeJavaScript("document.querySelector('#code').focus()", true);
+    for (const keyCode of ["4", "2"]) contents.sendInputEvent({ type: "char", keyCode });
+    const readCode = async (): Promise<string> =>
+      await contents.executeJavaScript("document.querySelector('#code').value", true);
+    await waitFor(async () => (await readCode()) === "42", "typed takeover code").catch(() => undefined);
+    return await readCode();
+  };
+  const stuck = await openTabWithContents(browser, `${origin}/takeover-stuck`, "smoke-thread", "smoke-bot");
+  const healthy = await openTabWithContents(browser, `${origin}/takeover-healthy`, "smoke-thread", "smoke-bot");
+  try {
+    await waitFor(async () => stuckTakeoverLoads === 1 && !stuck.contents.isLoading(), "stuck page load");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await runCauseEffect(browser.activate(stuck.tab.id));
+    const stuckReloaded = await runCauseEffect(browser.beginTakeover(stuck.tab.id));
+    const stuckLoad = await stuck.contents.executeJavaScript("window.loadNumber", true);
+    const stuckTyped = await typeIntoTakeover(stuck.contents);
+    browser.endTakeover(stuck.tab.id);
+    await healthy.contents.executeJavaScript("window.keptState = 'kept'", true);
+    await runCauseEffect(browser.activate(healthy.tab.id));
+    const healthyReloaded = await runCauseEffect(browser.beginTakeover(healthy.tab.id));
+    const healthyState = await healthy.contents.executeJavaScript("window.keptState", true);
+    const healthyTyped = await typeIntoTakeover(healthy.contents);
+    browser.endTakeover(healthy.tab.id);
+    const report = { stuckReloaded, stuckLoad, stuckTyped, healthyReloaded, healthyState, healthyTyped };
+    await mkdir(join(process.cwd(), ".openbot-build"), { recursive: true });
+    await writeFile(
+      join(process.cwd(), ".openbot-build", "browser-takeover-stuck-page.json"),
+      `${JSON.stringify(report, null, 2)}\n`,
+    );
+    assert.deepEqual(report, {
+      stuckReloaded: true,
+      stuckLoad: 2,
+      stuckTyped: "42",
+      healthyReloaded: false,
+      healthyState: "kept",
+      healthyTyped: "42",
+    });
+    process.stdout.write("BrowserHost: takeover of a stuck page reloads it before the user gets control.\n");
+  } finally {
+    await runCauseEffect(browser.close(stuck.tab.id));
+    await runCauseEffect(browser.close(healthy.tab.id));
   }
 }
 
@@ -2388,6 +2562,11 @@ async function runFocusScenario(browser: BrowserHost, origin: string, window: Br
     errorPage: { tool: "navigate", args: { tabId: sameWindowTab.id, url: "http://127.0.0.1:1/" } },
   };
   const sameWindowFocus: Record<string, boolean> = {};
+  let appWindowBlurs = 0;
+  const countAppWindowBlur = () => {
+    appWindowBlurs += 1;
+  };
+  window.webContents.on("blur", countAppWindowBlur);
   for (const [name, step] of Object.entries(sameWindowSteps)) {
     const result = await callBrowserTool(browser, step.tool, step.args);
     if (!result.success && name !== "errorPage")
@@ -2397,12 +2576,19 @@ async function runFocusScenario(browser: BrowserHost, origin: string, window: Br
   window.webContents.focus();
   await waitFor(async () => webContents.getFocusedWebContents() === window.webContents, "app window focus again");
   await runCauseEffect(browser.setVisible({ visible: false, bounds: { x: 0, y: 0, width: 800, height: 600 } }));
-  let addressFocusedTab = false;
+  const hiddenNavigation = await callBrowserTool(browser, "navigate", {
+    tabId: sameWindowTab.id,
+    url: `${origin}/focus-navigation?hidden`,
+  });
+  if (!hiddenNavigation.success) throw new Error(`The hidden tab navigation failed: ${toolError(hiddenNavigation)}`);
+  window.webContents.off("blur", countAppWindowBlur);
+  let hiddenAddressKeptAppFocus = false;
   sameWindowContents.once("did-navigate", () => {
-    addressFocusedTab = webContents.getFocusedWebContents() === sameWindowContents;
+    hiddenAddressKeptAppFocus = webContents.getFocusedWebContents() === window.webContents;
   });
   await runCauseEffect(browser.loadUrl(sameWindowTab.id, `${origin}/`));
   await runCauseEffect(browser.setVisible({ visible: true, bounds: { x: 0, y: 0, width: 800, height: 600 } }));
+  const addressFocusedTab = webContents.getFocusedWebContents() === sameWindowContents;
   await runCauseEffect(browser.loadUrl(sameWindowTab.id, `${origin}/#fragment`));
   window.webContents.focus();
   await waitFor(
@@ -2431,12 +2617,21 @@ async function runFocusScenario(browser: BrowserHost, origin: string, window: Br
   await mkdir(".openbot-build", { recursive: true });
   await writeFile(
     ".openbot-build/browser-focus-same-window.json",
-    JSON.stringify({ sameWindowFocus, addressFocusedTab, openedFocusedTab }, null, 2),
+    JSON.stringify(
+      { sameWindowFocus, appWindowBlurs, hiddenAddressKeptAppFocus, addressFocusedTab, openedFocusedTab },
+      null,
+      2,
+    ),
   );
   const lost = Object.entries(sameWindowFocus).filter(([, kept]) => !kept);
   if (lost.length > 0)
     throw new Error(`Agent navigation took focus from the app window: ${lost.map(([name]) => name).join(", ")}.`);
-  if (!addressFocusedTab) throw new Error("An address that the person entered did not focus the page.");
+  if (appWindowBlurs > 0)
+    throw new Error(`Agent navigation took focus from the app window ${appWindowBlurs} times before it came back.`);
+  if (!hiddenAddressKeptAppFocus)
+    throw new Error("A page that loaded in a hidden view took focus from the app window.");
+  if (!addressFocusedTab)
+    throw new Error("An address that the person entered did not focus the page when it was shown.");
   if (!openedFocusedTab) throw new Error("A tab that the person opened did not have focus when its page committed.");
 
   const focusSentinel = new BrowserWindow({
@@ -2562,6 +2757,32 @@ async function runRedirectNavigationScenario(browser: BrowserHost, origin: strin
   const failed = outcomes.filter((outcome) => !outcome.success);
   if (failed.length > 0) throw new Error(`${failed.length} redirecting navigations failed: ${failed[0]?.error}`);
   process.stdout.write(`BrowserHost: ${outcomes.length} redirecting navigations kept the process alive.\n`);
+}
+
+const STALLED_OPEN_LIMIT_SECONDS = 45;
+
+async function runStalledOpenScenario(browser: BrowserHost, origin: string): Promise<void> {
+  const url = `${origin}/stalled-load`;
+  const started = Date.now();
+  const result = await callBrowserTool(browser, "open", { url });
+  const seconds = Math.round((Date.now() - started) / 1000);
+  const tabs = browser.listTabs().filter((tab) => tab.url.startsWith(url));
+  for (const tab of tabs) await runCauseEffect(browser.close(tab.id));
+  for (const response of stalledResponses) response.destroy();
+  const outcome = {
+    url,
+    success: result.success,
+    seconds,
+    tabsAfter: tabs.length,
+    text: toolError(result).slice(0, 300),
+  };
+  await mkdir(".openbot-build", { recursive: true });
+  await writeFile(".openbot-build/browser-stalled-open-report.json", JSON.stringify(outcome, null, 2));
+  if (!outcome.success || !outcome.text.includes("Stalled page") || outcome.tabsAfter !== 1)
+    throw new Error(`A page with a stalled image did not open with its snapshot: ${JSON.stringify(outcome)}`);
+  if (seconds > STALLED_OPEN_LIMIT_SECONDS)
+    throw new Error(`An open of a stalled page did not end in time: ${JSON.stringify(outcome)}`);
+  process.stdout.write(`BrowserHost: open of a page that never finishes loading ended after ${seconds} s.\n`);
 }
 
 async function runBackgroundScenario(browser: BrowserHost, origin: string): Promise<void> {
@@ -4016,6 +4237,77 @@ function argumentValue(prefix: string): string | null {
   return process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length) || null;
 }
 
+async function runAgentTabBackgroundScenario(browser: BrowserHost, origin: string): Promise<void> {
+  const shownBounds = { x: 0, y: 0, width: 800, height: 600 };
+  const existing = new Set(browser.listTabs().map((tab) => tab.id));
+  const newTab = async (open: () => Promise<unknown>) => {
+    const before = new Set(browser.listTabs().map((tab) => tab.id));
+    await open();
+    return waitForValue(() => browser.listTabs().find((tab) => !before.has(tab.id)));
+  };
+  const agentOpen = (path: string) =>
+    newTab(async () => {
+      const result = await callBrowserTool(browser, "open", { url: `${origin}${path}` });
+      if (!result.success) throw new Error(`The agent could not open ${path}: ${toolError(result)}`);
+    });
+  const click = async (tabId: string, name: string) => {
+    const result = await callBrowserTool(browser, "click", {
+      tabId,
+      target: { kind: "role", role: "button", name, exact: true },
+    });
+    if (!result.success) throw new Error(`The click on ${name} failed: ${toolError(result)}`);
+  };
+  const cases: string[] = [];
+  try {
+    await runCauseEffect(browser.setVisible({ visible: true, bounds: shownBounds }));
+    const watched = await runCauseEffect(browser.open(`${origin}/popup-parent`, "smoke-thread", "smoke-bot"));
+    if (browser.activeTabId !== watched.id) throw new Error("A tab that a person opened was not shown.");
+    cases.push("person-open-shows-tab");
+
+    const agentTab = await agentOpen("/v2?agent-background");
+    if (browser.activeTabId !== watched.id) throw new Error("A new agent tab took the page that a person watches.");
+    const snapshot = await callBrowserTool(browser, "snapshot", { tabId: agentTab.id, image: "never" });
+    if (!snapshot.success) throw new Error(`The agent could not read its background tab: ${toolError(snapshot)}`);
+    cases.push("agent-open-stays-in-background-while-watched");
+
+    const agentParent = await agentOpen("/popup-parent?agent-background");
+    await click(agentParent.id, "Sign in with account");
+    await waitForValue(() => browser.listTabs().find((tab) => tab.openerTabId === agentParent.id));
+    if (browser.activeTabId !== watched.id)
+      throw new Error("A pop-up from a background agent tab took the page that a person watches.");
+    cases.push("background-popup-stays-in-background-while-watched");
+
+    await click(watched.id, "Sign in with account");
+    const shownPopup = await waitForValue(() => browser.listTabs().find((tab) => tab.openerTabId === watched.id));
+    await waitFor(async () => browser.activeTabId === shownPopup.id, "a pop-up from the watched tab to show");
+    cases.push("popup-from-watched-tab-shows");
+
+    await runCauseEffect(browser.setVisible({ visible: false }));
+    const unwatchedTab = await agentOpen("/v2?agent-unwatched");
+    if (browser.activeTabId !== unwatchedTab.id)
+      throw new Error("A new agent tab was not selected while no person watched a page.");
+    cases.push("agent-open-selects-tab-while-unwatched");
+
+    const stopView = await runCauseEffect(browser.startView(unwatchedTab.id, () => undefined));
+    try {
+      await agentOpen("/v2?agent-live-view");
+      if (browser.activeTabId !== unwatchedTab.id)
+        throw new Error("A new agent tab took the page of a running live view.");
+      cases.push("agent-open-stays-in-background-during-live-view");
+    } finally {
+      await runCauseEffect(stopView());
+    }
+  } finally {
+    for (const tab of browser.listTabs()) {
+      if (!existing.has(tab.id)) await runCauseEffect(browser.close(tab.id)).catch(() => undefined);
+    }
+    await runCauseEffect(browser.setVisible({ visible: true, bounds: shownBounds }));
+    await mkdir(".openbot-build", { recursive: true });
+    await writeFile(".openbot-build/browser-agent-tab-background-report.json", JSON.stringify({ cases }, null, 2));
+  }
+  process.stdout.write(`BrowserHost: ${cases.length} agent tab background cases passed.\n`);
+}
+
 async function runPopupScenario(browser: BrowserHost, origin: string): Promise<void> {
   const { tab: parent, contents } = await openTabWithContents(
     browser,
@@ -4673,6 +4965,42 @@ function nextDownloadDone(contents: WebContents, step: string): Promise<Finished
     }, 30_000);
     session.on("will-download", started);
   });
+}
+
+function trackDownloads(
+  contents: WebContents,
+  count: number,
+  step: string,
+): { started: Promise<void>; done: Promise<FinishedDownload[]> } {
+  const { session } = contents;
+  let allStarted = () => {};
+  const started = new Promise<void>((resolve) => {
+    allStarted = resolve;
+  });
+  const done = new Promise<FinishedDownload[]>((resolve, reject) => {
+    const finished: FinishedDownload[] = [];
+    let startedCount = 0;
+    const onStarted = (_event: ElectronEvent, item: DownloadItem, source: WebContents) => {
+      if (source !== contents) return;
+      startedCount += 1;
+      if (startedCount === count) {
+        session.off("will-download", onStarted);
+        allStarted();
+      }
+      item.once("done", (_doneEvent, state) => {
+        finished.push({ state, path: item.getSavePath() });
+        if (finished.length < count) return;
+        clearTimeout(timer);
+        resolve(finished);
+      });
+    };
+    const timer = setTimeout(() => {
+      session.off("will-download", onStarted);
+      reject(new Error(`Timed out waiting for ${step}.`));
+    }, 30_000);
+    session.on("will-download", onStarted);
+  });
+  return { started, done };
 }
 
 async function expectDownloadedFile(download: FinishedDownload, expectedPath: string, step: string): Promise<void> {

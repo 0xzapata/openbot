@@ -8,8 +8,6 @@ import {
   type BillingCurrency,
   type BillingInterval,
   type BillingPlanId,
-  type BillingStorageTier,
-  hostedPlanStorageGb,
   isBillingAmount,
   isStorageGb,
   isStripeCheckoutUrl,
@@ -38,21 +36,21 @@ export const HOSTED_PLAN_SIZE: Readonly<Record<BillingPlanId, HostedServerSize>>
   pro: "large",
 };
 
+export interface HostedPlanMachine {
+  vcpu: number;
+  memoryGb: number;
+}
+
+export const HOSTED_PLAN_MACHINE: Readonly<Record<BillingPlanId, HostedPlanMachine>> = {
+  starter: { vcpu: 4, memoryGb: 6 },
+  standard: { vcpu: 6, memoryGb: 16 },
+  pro: { vcpu: 8, memoryGb: 24 },
+};
+
 export const HOSTED_BOAT_PLAN_SIZE: Readonly<Record<BillingPlanId, HostedServerSize>> = {
   ...HOSTED_PLAN_SIZE,
   starter: "default",
 };
-
-export function hostedServerStorageGb(
-  plan: BillingPlanId,
-  onOperatorHost: boolean,
-  size: HostedServerSize | null,
-  storageTier: BillingStorageTier,
-): number {
-  const storageGb = hostedPlanStorageGb(plan, onOperatorHost, storageTier);
-  if (onOperatorHost || size === null) return storageGb;
-  return Math.min(storageGb, HOSTED_SERVER_SIZES[size].diskGb);
-}
 
 export const HOSTED_SERVER_BASE_IMAGE_GB = 22;
 
@@ -139,6 +137,7 @@ export interface HostedServerSummary {
   updatedAt: string;
   storageGb?: number;
   restoring?: boolean;
+  movingTo?: BillingPlanId;
   dataKeptUntil?: number | null;
 }
 
@@ -148,6 +147,7 @@ export interface HostedServerStatus {
   error: HostedServerError | null;
   sleeping: boolean;
   restoring?: boolean;
+  movingTo?: BillingPlanId;
 }
 
 export interface HostedServerList {
@@ -210,6 +210,7 @@ export function parseHostedServerSummary(value: unknown): HostedServerSummary | 
     updatedAt: value.updatedAt,
     ...(isStorageGb(value.storageGb) ? { storageGb: value.storageGb } : {}),
     ...(value.restoring === true ? { restoring: true } : {}),
+    ...(isOneOf(BILLING_PLAN_IDS, value.movingTo) ? { movingTo: value.movingTo } : {}),
     ...(isTimestamp(value.dataKeptUntil) ? { dataKeptUntil: value.dataKeptUntil } : {}),
   };
 }
@@ -237,6 +238,7 @@ export function parseHostedServerStatus(value: unknown): HostedServerStatus | nu
     error,
     sleeping: value.sleeping,
     ...(value.restoring === true ? { restoring: true } : {}),
+    ...(isOneOf(BILLING_PLAN_IDS, value.movingTo) ? { movingTo: value.movingTo } : {}),
   };
 }
 

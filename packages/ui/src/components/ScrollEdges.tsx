@@ -115,13 +115,13 @@ export function ScrollEdges(props: {
       measureEdges(element);
       scheduleMiddle();
     };
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    const unobserve = observeEdgeResize(
+      element.firstElementChild ? [element, element.firstElementChild] : [element],
+      measure,
+    );
     element.addEventListener("scroll", measure, { passive: true });
-    measureEdges(element);
     return () => {
-      observer.disconnect();
+      unobserve();
       element.removeEventListener("scroll", measure);
     };
   });
@@ -184,6 +184,8 @@ export function ScrollEdges(props: {
     <div
       class={cx("scroll-edges", props.class)}
       data-axis={props.axis}
+      data-start-visible={state.start ? "" : undefined}
+      data-end-visible={state.end ? "" : undefined}
       dir={props.dir}
       style={state.middle === null ? undefined : { "--scroll-edges-middle": `${state.middle}px` }}
       onPointerEnter={() => setHovered(true)}
@@ -205,6 +207,33 @@ export function ScrollEdges(props: {
       {edge(1)}
     </div>
   );
+}
+
+const edgeMeasures = new Map<Element, () => void>();
+let edgeResizeObserver: ResizeObserver | undefined;
+
+function measureResizedEdges(entries: ResizeObserverEntry[]) {
+  const measures = new Set<() => void>();
+  for (const entry of entries) {
+    const measure = edgeMeasures.get(entry.target);
+    if (measure) measures.add(measure);
+  }
+  for (const measure of measures) measure();
+}
+
+function observeEdgeResize(elements: Element[], measure: () => void): () => void {
+  edgeResizeObserver ??= new ResizeObserver(measureResizedEdges);
+  const observer = edgeResizeObserver;
+  for (const element of elements) {
+    edgeMeasures.set(element, measure);
+    observer.observe(element);
+  }
+  return () => {
+    for (const element of elements) {
+      edgeMeasures.delete(element);
+      observer.unobserve(element);
+    }
+  };
 }
 
 function clippingAncestors(element: HTMLElement): HTMLElement[] {

@@ -34,6 +34,7 @@ const SCENE_LABELS = {
   sunset: "mobile.settings.appearance.backdrop.sunset",
   snowfall: "mobile.settings.appearance.backdrop.snowfall",
   fireflies: "mobile.settings.appearance.backdrop.fireflies",
+  coast: "mobile.settings.appearance.backdrop.coast",
 } as const satisfies Record<ChatBackdropScene, MobileTextKey>;
 
 const DOT = 28;
@@ -98,7 +99,7 @@ export function ChatBackdropSection({ dark }: { dark: boolean }) {
       label: t("mobile.settings.appearance.backdrop.none"),
       leading: (
         <Dot>
-          <Ban size={16} color={muted} strokeWidth={2} />
+          <Ban size={16} color={muted} />
         </Dot>
       ),
       onPress: () => choose("none"),
@@ -123,7 +124,7 @@ export function ChatBackdropSection({ dark }: { dark: boolean }) {
             supportingText: t("mobile.settings.appearance.backdrop.agentPageNote"),
             leading: (
               <Dot>
-                <Sparkles size={16} color={muted} strokeWidth={2} />
+                <Sparkles size={16} color={muted} />
               </Dot>
             ),
             onPress: () => choose("agent"),
@@ -145,7 +146,7 @@ export function ChatBackdropSection({ dark }: { dark: boolean }) {
               style={{ width: DOT, height: DOT }}
             />
           ) : (
-            <ImageIcon size={16} color={muted} strokeWidth={2} />
+            <ImageIcon size={16} color={muted} />
           )}
         </Dot>
       ),

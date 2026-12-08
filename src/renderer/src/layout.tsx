@@ -1,11 +1,12 @@
 import type { AppInfo } from "@openbot/contracts/ipc";
 import type { ServerView } from "@openbot/ui/features/servers/ServerMenu";
+import { SIDEBAR_CHAT_ORDERS, type SidebarChatOrder } from "@openbot/ui/features/sidebar/sidebar-types";
 import {
-  SIDEBAR_CHAT_ORDERS,
-  type SidebarChatOrder,
-  type SidebarView,
-} from "@openbot/ui/features/sidebar/sidebar-types";
-import { PAGE_RAIL_PINNABLE_PAGES, type PageRailPinnablePage } from "@openbot/ui/features/window/PageRail";
+  PAGE_RAIL_HIDEABLE_ITEMS,
+  PAGE_RAIL_PINNABLE_PAGES,
+  type PageRailHideableItem,
+  type PageRailPinnablePage,
+} from "@openbot/ui/features/window/PageRail";
 import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import { z } from "zod";
 import { readPanelWidth } from "./components/panel-width-storage";
@@ -19,11 +20,12 @@ import {
   LEFT_PANEL_STORAGE_KEY,
   MAC_SERVER_RAIL_WIDTH,
   NARROW_SERVER_RAIL_WIDTH,
+  RAIL_HIDDEN_STORAGE_KEY,
   RAIL_PINS_STORAGE_KEY,
   SERVER_RAIL_WIDTH,
   SERVER_VIEW_STORAGE_KEY,
   SIDEBAR_CHAT_ORDER_STORAGE_KEY,
-  SIDEBAR_VIEW_STORAGE_KEY,
+  USAGE_PACE_STORAGE_KEY,
 } from "./layout-constants";
 import { usePlatform } from "./platform";
 import { createSimpleContext } from "./simple-context";
@@ -51,21 +53,32 @@ const RAIL_PINNED_BY_DEFAULT: ReadonlySet<PageRailPinnablePage> = new Set([
   "usage",
   "library",
   "crm",
+  "email",
 ]);
 
 const railPinChoicesSchema = z.record(z.string(), z.boolean().optional().catch(undefined));
 
 type RailPinChoices = z.infer<typeof railPinChoicesSchema>;
 
-function readRailPinChoices(): RailPinChoices {
+function readRailChoices(key: string): RailPinChoices {
   try {
-    const parsed = railPinChoicesSchema.safeParse(
-      JSON.parse(window.localStorage.getItem(RAIL_PINS_STORAGE_KEY) ?? "{}"),
-    );
+    const parsed = railPinChoicesSchema.safeParse(JSON.parse(window.localStorage.getItem(key) ?? "{}"));
     return parsed.success ? parsed.data : {};
   } catch {
     return {};
   }
+}
+
+function readRailPinChoices(): RailPinChoices {
+  return readRailChoices(RAIL_PINS_STORAGE_KEY);
+}
+
+function readRailHiddenChoices(): RailPinChoices {
+  return readRailChoices(RAIL_HIDDEN_STORAGE_KEY);
+}
+
+function readUsagePaceChoices(): RailPinChoices {
+  return readRailChoices(USAGE_PACE_STORAGE_KEY);
 }
 
 function readSidebarChatOrder(): SidebarChatOrder {
@@ -90,15 +103,21 @@ const Layout = createSimpleContext({
     const [serverView, setServerViewSignal] = createSignal<ServerView>(
       window.localStorage.getItem(SERVER_VIEW_STORAGE_KEY) === "rail" ? "rail" : "menu",
     );
-    const [sidebarView, setSidebarViewSignal] = createSignal<SidebarView>(
-      window.localStorage.getItem(SIDEBAR_VIEW_STORAGE_KEY) === "routines" ? "routines" : "agents",
-    );
     const [sidebarChatOrder, setSidebarChatOrderSignal] = createSignal<SidebarChatOrder>(readSidebarChatOrder());
     const [railPinChoices, setRailPinChoices] = createSignal<RailPinChoices>(readRailPinChoices());
     const railPinned = createMemo(() => {
       const choices = railPinChoices();
       return PAGE_RAIL_PINNABLE_PAGES.filter((page) => choices[page] ?? RAIL_PINNED_BY_DEFAULT.has(page));
     });
+    const [railHiddenChoices, setRailHiddenChoices] = createSignal<RailPinChoices>(readRailHiddenChoices());
+    const railHidden = createMemo(() => {
+      const choices = railHiddenChoices();
+      return PAGE_RAIL_HIDEABLE_ITEMS.filter((item) => choices[item] === true);
+    });
+    const [usagePaceChoices, setUsagePaceChoices] = createSignal<RailPinChoices>(readUsagePaceChoices());
+    const usagePaceShown = createMemo(() =>
+      Object.entries(usagePaceChoices()).flatMap(([key, shown]) => (shown === true ? [key] : [])),
+    );
     const [leftPanelAutoCompact, setLeftPanelAutoCompact] = createSignal(false);
     const [sidebarClosed, setSidebarClosedSignal] = createSignal(
       window.localStorage.getItem(LEFT_PANEL_CLOSED_STORAGE_KEY) === "true",
@@ -106,7 +125,7 @@ const Layout = createSimpleContext({
     const leftPanelNarrow = createMemo(() => leftPanelCollapsed() || leftPanelAutoCompact());
     const leftPanelCompact = createMemo(() => sidebarClosed() || leftPanelNarrow());
     const serverRailVisible = createMemo(
-      () => platform.appInfo() !== null && platform.chatWindow === null && serverView() === "rail",
+      () => platform.appInfo() !== null && !platform.secondaryWindow && serverView() === "rail",
     );
 
     function updateResponsiveSidebar(): void {
@@ -127,6 +146,8 @@ const Layout = createSimpleContext({
 
     function readRailPinsFromStorage(event: StorageEvent): void {
       if (event.key === null || event.key === RAIL_PINS_STORAGE_KEY) setRailPinChoices(readRailPinChoices());
+      if (event.key === null || event.key === RAIL_HIDDEN_STORAGE_KEY) setRailHiddenChoices(readRailHiddenChoices());
+      if (event.key === null || event.key === USAGE_PACE_STORAGE_KEY) setUsagePaceChoices(readUsagePaceChoices());
       if (event.key === null || event.key === SIDEBAR_CHAT_ORDER_STORAGE_KEY)
         setSidebarChatOrderSignal(readSidebarChatOrder());
     }
@@ -151,11 +172,6 @@ const Layout = createSimpleContext({
       window.localStorage.setItem(SERVER_VIEW_STORAGE_KEY, view);
     }
 
-    function setSidebarView(view: SidebarView): void {
-      setSidebarViewSignal(view);
-      window.localStorage.setItem(SIDEBAR_VIEW_STORAGE_KEY, view);
-    }
-
     function setSidebarChatOrder(order: SidebarChatOrder): void {
       setSidebarChatOrderSignal(order);
       try {
@@ -168,6 +184,31 @@ const Layout = createSimpleContext({
       setRailPinChoices(choices);
       try {
         window.localStorage.setItem(RAIL_PINS_STORAGE_KEY, JSON.stringify(choices));
+      } catch {}
+    }
+
+    function railPinnedWithContent(pagesWithContent: readonly PageRailPinnablePage[]): readonly PageRailPinnablePage[] {
+      const pinned = railPinned();
+      const choices = railPinChoices();
+      const added = pagesWithContent.filter((page) => choices[page] !== false && !pinned.includes(page));
+      return added.length === 0 ? pinned : [...pinned, ...added];
+    }
+
+    function setRailHidden(item: PageRailHideableItem, hidden: boolean): void {
+      const choices = { ...railHiddenChoices(), ...readRailHiddenChoices(), [item]: hidden };
+      setRailHiddenChoices(choices);
+      try {
+        window.localStorage.setItem(RAIL_HIDDEN_STORAGE_KEY, JSON.stringify(choices));
+      } catch {}
+    }
+
+    function setUsagePaceShown(key: string, shown: boolean): void {
+      const choices: RailPinChoices = { ...usagePaceChoices(), ...readUsagePaceChoices() };
+      if (shown) choices[key] = true;
+      else delete choices[key];
+      setUsagePaceChoices(choices);
+      try {
+        window.localStorage.setItem(USAGE_PACE_STORAGE_KEY, JSON.stringify(choices));
       } catch {}
     }
 
@@ -189,12 +230,15 @@ const Layout = createSimpleContext({
       serverView,
       setServerView,
       serverRailVisible,
-      sidebarView,
-      setSidebarView,
       sidebarChatOrder,
       setSidebarChatOrder,
       railPinned,
+      railPinnedWithContent,
       setRailPinned,
+      railHidden,
+      setRailHidden,
+      usagePaceShown,
+      setUsagePaceShown,
     };
   },
 });

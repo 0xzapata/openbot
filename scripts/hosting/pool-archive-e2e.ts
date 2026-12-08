@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { MANAGED_RUNTIME_PROVIDERS } from "@openbot/contracts/agent-providers";
 import { createOpenBotLogger } from "@openbot/logging";
 import { z } from "zod";
 import {
@@ -33,6 +34,9 @@ const TEST_REFERENCE = /^pool-test-\d{2}$/u;
 const WAIT_MS = 15 * 60_000;
 const DOWNLOAD_URL_SECONDS = 60 * 60;
 const LEFT_BEHIND = "ls -d /var/tmp/openbot-restore.* /run/openbot-restore-key.* 2>/dev/null | wc -l";
+const OFFER_INSTALL = "/usr/local/lib/openbot-pool";
+const OFFER_HOST = "/etc/openbot-pool/host";
+const FALSE_NOTES = ["added outside the home", "boat image that the lists of this script do not know"];
 
 const SEEDED_CACHES = [
   ".cache/e2e/models.json",
@@ -40,8 +44,13 @@ const SEEDED_CACHES = [
   ".config/OpenBot/Cache/Cache_Data/e2e",
   ".config/OpenBot/Partitions/openbot-browser/Cache/Cache_Data/e2e",
   ".config/OpenBot/Partitions/openbot-browser/Code Cache/js/e2e",
+  ".config/OpenBot/provider-runtimes/claude/linux-x64/e2e/bin/claude",
+  ".config/OpenBot/provider-runtimes/.downloads/claude-linux-x64-e2e.partial",
 ];
-const SEEDED_SITE_DATA = ".config/OpenBot/Partitions/openbot-browser/Service Worker/CacheStorage/e2e";
+const SEEDED_KEPT = [
+  ".config/OpenBot/Partitions/openbot-browser/Service Worker/CacheStorage/e2e",
+  ".config/OpenBot/provider-runtimes/bun/e2e",
+];
 const CACHE_NAMES = [
   "Cache",
   "Code Cache",
@@ -55,7 +64,7 @@ const CACHE_NAMES = [
   "component_crx_cache",
   "extensions_crx_cache",
 ];
-const NOT_ARCHIVED = ` home/user/(\\.cache|\\.npm/_npx|\\.config/OpenBot/(Partitions/[^/]+/)?(${CACHE_NAMES.join("|")}))(/| |$)`;
+const NOT_ARCHIVED = ` home/user/(\\.cache|\\.npm/_npx|\\.config/OpenBot/(Partitions/[^/]+/)?(${CACHE_NAMES.join("|")})|\\.config/OpenBot/provider-runtimes/(\\.downloads|${MANAGED_RUNTIME_PROVIDERS.join("|")}))(/| |$)`;
 
 const FACTS = `
 set -euo pipefail
@@ -69,13 +78,13 @@ if command -v crontab >/dev/null; then echo "crontab $(crontab -u user -l 2>/dev
 } | grep -v -E '${NOT_ARCHIVED}'
 `;
 
-const SEED_CACHES = [...SEEDED_CACHES, SEEDED_SITE_DATA]
+const SEED_CACHES = [...SEEDED_CACHES, ...SEEDED_KEPT]
   .map((path) => `mkdir -p "$(dirname "${path}")" && head -c 65536 /dev/urandom >"${path}"`)
   .join("\n");
 
 const CACHES_LEFT = `cd /home/user
 for path in ${SEEDED_CACHES.map((path) => `"${path}"`).join(" ")}; do [ ! -e "$path" ] || echo "$path"; done
-[ -s "${SEEDED_SITE_DATA}" ] || echo "missing ${SEEDED_SITE_DATA}"
+for path in ${SEEDED_KEPT.map((path) => `"${path}"`).join(" ")}; do [ -s "$path" ] || echo "missing $path"; done
 `;
 
 const SEED = (hostId: string, extraGb: number) => `
@@ -286,7 +295,7 @@ async function restart(machine: Vps) {
 async function preparePool(machine: Vps, release: { url: string; sha256: string }, keys: string) {
   await reinstall(machine);
   const password = await rootPassword(machine);
-  remote(machine, "bash -s", { input: prepareScript(machine.id, release, AUTH_API, keys), password });
+  remote(machine, "bash -s", { input: prepareScript(`lsw-${machine.id}`, release, AUTH_API, keys), password });
   await restart(machine);
   remote(machine, "bash -s", { input: hostingCopy() });
 }
@@ -354,6 +363,19 @@ async function main() {
     await step("prepare a pool machine", () => preparePool(machine, release, keys));
     const age = remoteOrEmpty(machine, "age --version");
     checks.push({ name: "the bootstrap installed age", pass: age !== "", detail: age || "missing" });
+    await step("offer the machine and withdraw the offer", () =>
+      remote(
+        machine,
+        `bash ${MACHINE_HOSTING}/move-from-boat.sh offer leaseweb:${machine.id} && bash ${MACHINE_HOSTING}/move-from-boat.sh withdraw`,
+        { input: `${randomBytes(32).toString("base64url")}\n` },
+      ),
+    );
+    const offered = remoteOrEmpty(machine, `test -d ${OFFER_INSTALL} && test -s ${OFFER_HOST} && echo offered`);
+    checks.push({
+      name: "the machine has the offer tool and its machine ID, as a claimed pool machine has",
+      pass: offered === "offered",
+      detail: offered || "missing",
+    });
     await step("run a server with customer files", () =>
       remote(machine, "bash -s", { input: SEED(randomUUID(), extraGb) }),
     );
@@ -367,13 +389,23 @@ async function main() {
     const archived = await step("export, encrypt and upload to B2 on the machine", () =>
       remote(
         machine,
-        `bash -c ${shellWord(archiveScript(MACHINE_HOSTING))} archive ${archiveKey.recipient} ${PART_BYTES}`,
+        `bash -c ${shellWord(archiveScript(MACHINE_HOSTING))} archive ${archiveKey.recipient} ${PART_BYTES} 2>&1`,
         {
           input: `${urls}\n`,
         },
       ),
     );
     const upload = uploadedParts(archived.result);
+    const exportNotes = archived.result
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith("part ") && !line.startsWith("sha256 "));
+    for (const line of exportNotes) logger.info(line);
+    const falseNotes = exportNotes.filter((line) => FALSE_NOTES.some((note) => line.includes(note)));
+    checks.push({
+      name: "the export of a pool machine names no customer directory and no unknown boat image",
+      pass: falseNotes.length === 0,
+      detail: falseNotes.length === 0 ? `${exportNotes.length} notes` : JSON.stringify(falseNotes),
+    });
     const parts = upload.parts;
     archiveSha256 = upload.sha256;
     archiveBytes = upload.bytes;
@@ -438,11 +470,17 @@ async function main() {
       pass: missing.length === 0 && added.length === 0,
       detail: `${exported.size} facts; missing ${JSON.stringify(missing.slice(0, 20))}; added ${JSON.stringify(added.slice(0, 20))}`,
     });
+    const offerTool = remote(machine, `test -e ${OFFER_INSTALL} && echo restored || echo absent`).trim();
+    checks.push({
+      name: "the import does not restore the offer tool of the old machine",
+      pass: offerTool === "absent",
+      detail: offerTool,
+    });
     const cachesLeft = remote(machine, "bash -s", { input: CACHES_LEFT }).trim();
     checks.push({
-      name: "the import has no browser, npx or home cache, and keeps the site data of the browser",
+      name: "the import has no cache or provider CLI, and keeps the site data of the browser and bun",
       pass: cachesLeft === "",
-      detail: cachesLeft === "" ? `${SEEDED_CACHES.length} caches not restored` : cachesLeft,
+      detail: cachesLeft === "" ? `${SEEDED_CACHES.length} caches and provider CLIs not restored` : cachesLeft,
     });
 
     await step("start", () => remote(machine, `bash ${MACHINE_HOSTING}/move-from-boat.sh start`));

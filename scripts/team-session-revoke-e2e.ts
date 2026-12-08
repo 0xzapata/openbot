@@ -70,6 +70,7 @@ async function runHost(root: string, configure: boolean): Promise<void> {
   const unused = () => Effect.die(new Error("Not used by this check."));
   const agentBrowser: AgentBrowserHost = {
     listTabs: () => [],
+    toolCanUseTab: () => false,
     beginTakeover: unused,
     endTakeover: () => {},
     userControlTabFor: () => null,
@@ -95,6 +96,7 @@ async function runHost(root: string, configure: boolean): Promise<void> {
     navigate: unused,
     reload: unused,
     stop: unused,
+    answerPermission: unused,
     takeUserControl: unused,
     startTeach: unused,
     stopTeach: () => [],
@@ -112,7 +114,11 @@ async function runHost(root: string, configure: boolean): Promise<void> {
     startView: unused,
     dispatchViewInput: unused,
     copyViewSelection: unused,
+    answerViewDialog: unused,
     importSignIn: unused,
+    answerHttpSignIn: unused,
+    changeElementNotes: unused,
+    takeElementNotes: unused,
   };
   const send = (message: HostMessage) => process.stdout.write(`${HOST_LINE}${JSON.stringify(message)}\n`);
 

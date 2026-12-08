@@ -5,6 +5,7 @@ import { isAgentTaskLimit } from "./ipc-agent-tasks";
 import {
   AGENT_DEFAULT_KEYS,
   type AgentAccess,
+  type AgentBackupModelChoice,
   type AgentBackupModels,
   type AgentDefaults,
   type AgentModelChoice,
@@ -154,10 +155,15 @@ function copyModelChoice({ provider, model, providerAccountId }: AgentModelChoic
   return { provider, model, ...(providerAccountId === undefined ? {} : { providerAccountId }) };
 }
 
+function copyBackupModelChoice(choice: AgentBackupModelChoice): AgentBackupModelChoice {
+  const { reasoningEffort } = choice;
+  return { ...copyModelChoice(choice), ...(reasoningEffort === undefined ? {} : { reasoningEffort }) };
+}
+
 function decodeBackupModels(value: unknown): AgentBackupModels | null {
   if (value === null) return null;
   if (!isAgentBackupModels(value)) throw new Error("Invalid backup models.");
-  return { automatic: value.automatic, order: value.order.map(copyModelChoice) };
+  return { automatic: value.automatic, order: value.order.map(copyBackupModelChoice) };
 }
 
 export function decodeAgentBackupModelSettings(value: unknown): AgentBackupModelSettings {
@@ -237,6 +243,26 @@ export function parseUpdateAgentPlanCardInput(value: unknown): UpdateAgentPlanCa
   if (!isDynamicRecord(value) || !isIdentifier(value.agentId) || !isBoolean(value.quickAcknowledgement))
     throw new Error("Invalid plan card setting.");
   return { agentId: value.agentId, quickAcknowledgement: value.quickAcknowledgement };
+}
+
+export interface AgentBuiltinMemorySettings {
+  memory: boolean;
+}
+
+export interface UpdateAgentBuiltinMemoryInput {
+  agentId: string;
+  memory: boolean;
+}
+
+export function decodeAgentBuiltinMemorySettings(value: unknown): AgentBuiltinMemorySettings {
+  if (!isDynamicRecord(value) || !isBoolean(value.memory)) throw new Error("Invalid memory setting.");
+  return { memory: value.memory };
+}
+
+export function parseUpdateAgentBuiltinMemoryInput(value: unknown): UpdateAgentBuiltinMemoryInput {
+  if (!isDynamicRecord(value) || !isIdentifier(value.agentId) || !isBoolean(value.memory))
+    throw new Error("Invalid memory setting.");
+  return { agentId: value.agentId, memory: value.memory };
 }
 
 export interface AgentFastModeSettings {

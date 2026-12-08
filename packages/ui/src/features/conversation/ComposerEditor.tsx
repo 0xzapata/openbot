@@ -22,6 +22,7 @@ import {
   untrack,
 } from "solid-js";
 import { normalizedSearchText, snippetAround } from "../../components/global-search-text";
+import { plainTextDirectionOverride } from "../../content-direction";
 import type {
   ComposerAgent,
   ComposerBrowserTab,
@@ -40,8 +41,10 @@ import {
   type ComposerSelection,
   editorText,
   editorTextOffset,
+  indentListItems,
   insertLineBreak,
   insertPlainText,
+  isEditCommandRunning,
   mentionTokenAtCaretBoundary,
   placeCaretAtChildOffset,
   placeCaretAtEnd,
@@ -115,6 +118,7 @@ interface ComposerEditorProps {
   onValueChange: (value: string) => void;
   onSubmit: () => void;
   onSteer?: (() => void) | undefined;
+  onArrowUpWhenEmpty?: (() => boolean) | undefined;
   sendShortcut?: SendShortcut | undefined;
   onOpenAttachment?: ((attachment: DraftAttachment) => void) | undefined;
   onPasteFiles?:
@@ -160,8 +164,17 @@ const THREAD_SEARCH_MIN_QUERY = 3;
 const THREAD_SEARCH_DELAY_MS = 150;
 const THREAD_SEARCH_ROWS = 5;
 const PASTED_TEXT_FILE_NAME = "pasted-text.txt";
+const OFFICE_CLIPBOARD_HTML_MARKER = "urn:schemas-microsoft-com:office";
 
 const PICKER_EXIT_FALLBACK_MS = 300;
+
+function isOfficeTextPaste(clipboard: DataTransfer, files: File[]): boolean {
+  return (
+    files.every((file) => file.type.startsWith("image/")) &&
+    clipboard.getData("text/plain").trim().length > 0 &&
+    clipboard.getData("text/html").includes(OFFICE_CLIPBOARD_HTML_MARKER)
+  );
+}
 
 function leavePicker(picker: HTMLElement, parent: HTMLElement): void {
   if (!parent.isConnected || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -212,6 +225,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
     content: string;
   } | null>(null);
   const attachmentTooltipId = `composer-file-tooltip-${createUniqueId()}`;
+  const pickerListId = `composer-picker-${createUniqueId()}`;
+  const pickerOptionId = (option: PickerOption) =>
+    `${pickerListId}-${encodeURIComponent(JSON.stringify(pickerOptionKey(option)))}`;
   const [pickerFrame, setPickerFrame] = createSignal<PickerFrame>(
     { mount: undefined, bottom: 0 },
     { equals: (previous, next) => previous.mount === next.mount && previous.bottom === next.bottom },
@@ -392,6 +408,11 @@ export function ComposerEditor(props: ComposerEditorProps) {
   const pickerOpen = createMemo(
     () => mention() !== null && (matchingOptions().length > 0 || pickerStatus() !== null || skillProblems().length > 0),
   );
+  const activePickerOptionId = createMemo(() => {
+    if (!pickerOpen() || pickerStatus() !== null) return undefined;
+    const option = matchingOptions()[activeOption()];
+    return option ? pickerOptionId(option) : undefined;
+  });
   const pickerQuery = () => mention()?.query.trim() ?? "";
   const descriptionMatchQuery = (option: PickerOption) =>
     option.type === "tab" || (option.type === "thread" && option.snippet !== undefined) ? pickerQuery() : "";
@@ -416,6 +437,10 @@ export function ComposerEditor(props: ComposerEditorProps) {
   };
   onCleanup(() => releasePickerList?.());
   let editor: HTMLDivElement | undefined;
+  createEffect(activePickerOptionId, (optionId) => {
+    if (optionId) editor?.setAttribute("aria-activedescendant", optionId);
+    else editor?.removeAttribute("aria-activedescendant");
+  });
   let pickerElement: HTMLDivElement | undefined;
   let lastAgentId: string | undefined;
   let lastAttachmentKey = "";
@@ -682,7 +707,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
   }
 
   function handleBeforeInput(event: InputEvent) {
-    if (!editor || props.disabled || isComposing || event.isComposing) return;
+    if (!editor || props.disabled || isComposing || event.isComposing || isEditCommandRunning()) return;
     const lineBreak = event.inputType === "insertLineBreak" || event.inputType === "insertParagraph";
     if (!lineBreak && (event.inputType !== "insertText" || !event.data)) return;
     event.preventDefault();
@@ -902,14 +927,35 @@ export function ComposerEditor(props: ComposerEditorProps) {
     return true;
   }
 
+  function emptyDraft(): boolean {
+    return props.value.trim().length === 0 && (props.attachments?.length ?? 0) === 0;
+  }
+
   function handleKeyDown(event: KeyboardEvent) {
     if (props.disabled) return;
     const sendShortcut: SendShortcut = props.sendShortcut ?? "enter";
     if (isComposing || event.isComposing || event.keyCode === 229 || event.key === "Process") return;
     if (handleMentionPickerKeyDown(event)) return;
+    if (
+      event.key === "Tab" &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      editor &&
+      indentListItems(editor, event.shiftKey ? "out" : "in")
+    ) {
+      event.preventDefault();
+      emitValue();
+      updateMention();
+      return;
+    }
     if (event.key === "Tab" && props.onSteer && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
       props.onSteer();
+      return;
+    }
+    if (isPlainArrowUp(event) && emptyDraft() && props.onArrowUpWhenEmpty?.()) {
+      event.preventDefault();
       return;
     }
     if (event.key === "Backspace" && removeAutomaticMentionSpace()) {
@@ -997,13 +1043,14 @@ export function ComposerEditor(props: ComposerEditorProps) {
             const file = item.kind === "file" ? item.getAsFile() : null;
             return file ? [file] : [];
           });
-    if (files.length > 0) {
+    if (files.length > 0 && !isOfficeTextPaste(clipboard, files)) {
       if (props.onPasteFiles) {
         event.stopPropagation();
         finishPaste(props.onPasteFiles(files, selection));
       }
       return;
     }
+    if (files.length > 0) event.stopPropagation();
 
     const pastedText = clipboard.getData("text/plain");
     const normalized = pastedText.replace(/\r\n?/g, "\n");
@@ -1070,12 +1117,16 @@ export function ComposerEditor(props: ComposerEditorProps) {
       <div
         ref={(element) => (editor = element)}
         class="composer-editor-surface"
+        dir={plainTextDirectionOverride(props.value)}
         contenteditable={props.disabled ? "false" : "true"}
         role="textbox"
         tabindex={props.disabled ? -1 : 0}
         aria-label={props.ariaLabel}
         aria-disabled={props.disabled ? "true" : "false"}
         aria-multiline="true"
+        aria-autocomplete={props.disabled ? undefined : "list"}
+        aria-haspopup={props.disabled ? undefined : "listbox"}
+        aria-controls={activePickerOptionId() ? pickerListId : undefined}
         aria-keyshortcuts={props.onSteer ? "Tab" : undefined}
         spellcheck="true"
         data-cuelume-type=""
@@ -1167,6 +1218,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
             <Show when={pickerStatus() === null && matchingOptions().length > 0}>
               <Listbox.Root<PickerOption, PickerSection>
                 as="div"
+                id={pickerListId}
                 ref={bindPickerList}
                 class="mention-picker-list"
                 aria-label={t(
@@ -1207,6 +1259,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
                     <Listbox.Item
                       ref={(element) => pickerOptionElements.set(pickerOptionKey(option), element)}
                       item={item}
+                      id={pickerOptionId(option)}
                       data-option-key={pickerOptionKey(option)}
                       data-filtering={pickerQuery() ? "" : undefined}
                       aria-label={pickerOptionText(option, t)}
@@ -1319,4 +1372,8 @@ function MatchedText(props: { text: string; query: string }) {
       {(part) => (part.match ? <mark class="mention-picker-match">{part.text}</mark> : part.text)}
     </For>
   );
+}
+
+function isPlainArrowUp(event: KeyboardEvent): boolean {
+  return event.key === "ArrowUp" && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
 }

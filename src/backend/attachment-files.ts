@@ -28,13 +28,14 @@ import { Effect, Result } from "effect";
 import { isHeldTargetError } from "./atomic-json-file";
 import { type AttachmentOperationError, attachmentCall, attachmentFailure, attachmentSync } from "./attachment-effects";
 import { sha256File } from "./file-hash";
+import { ImageSizeMemory } from "./image-header-size";
 import { isWithin } from "./workspace-paths";
 
 const MAX_ATTACHMENTS = INPUT_LIMITS.attachments;
 const MAX_FILE_BYTES = ATTACHMENT_LIMITS.fileBytes;
 const MAX_TOTAL_BYTES = ATTACHMENT_LIMITS.totalBytes;
 const TRANSFER_MANIFEST_FILE = ".openbot-transfer.json";
-const HELD_TRANSFER_WAITS_MS: readonly number[] = [10, 50, 100, 250, 500, 1000, 1000];
+const HELD_FILE_WAITS_MS: readonly number[] = [10, 50, 100, 250, 500, 1000, 1000];
 
 export interface StoredAttachment extends AttachmentSummary {
   path: string;
@@ -94,6 +95,7 @@ export interface AttachmentFilesOptions {
 export class AttachmentFiles {
   readonly #draftsRoot: string;
   readonly #transfersRoot: string;
+  readonly imageSizes = new ImageSizeMemory();
 
   constructor(options: AttachmentFilesOptions) {
     this.#draftsRoot = join(options.userDataPath, "attachment-drafts");
@@ -216,13 +218,17 @@ export class AttachmentFiles {
           yield* attachmentCall(() => mkdir(targetDirectory, { recursive: true, mode: 0o700 })).pipe(
             Effect.uninterruptible,
           );
-          yield* attachmentCall(() => copyFile(source.path, targetPath)).pipe(Effect.uninterruptible);
+          yield* retryHeldFile(() => copyFile(source.path, targetPath));
           const copied = yield* attachmentCall(() => stat(targetPath));
-          if (copied.size > MAX_FILE_BYTES) {
+          if (copied.size === 0 || copied.size > MAX_FILE_BYTES) {
             yield* attachmentCall(() => rm(targetDirectory, { recursive: true, force: true })).pipe(
               Effect.uninterruptible,
             );
-            throw new Error(sourceText("error.attachment.namedFileTooLarge", { name }));
+            throw new Error(
+              copied.size === 0
+                ? sourceText("error.attachment.emptyFile", { name })
+                : sourceText("error.attachment.namedFileTooLarge", { name }),
+            );
           }
           total += copied.size;
           if (total > MAX_TOTAL_BYTES) {
@@ -245,6 +251,8 @@ export class AttachmentFiles {
         }
         for (const item of data) {
           const bytes = normalizeBytes(item.bytes);
+          const name = sanitizeName(item.name || "pasted-image.png");
+          if (bytes.byteLength === 0) throw new Error(sourceText("error.attachment.emptyFile", { name }));
           if (bytes.byteLength > MAX_FILE_BYTES) {
             throw new Error(sourceText("error.attachment.namedFileTooLarge", { name: item.name }));
           }
@@ -253,7 +261,6 @@ export class AttachmentFiles {
           const id = randomUUID();
           const targetDirectory = join(this.#draftsRoot, id);
           preparedRoots.push(targetDirectory);
-          const name = sanitizeName(item.name || "pasted-image.png");
           const mimeType = heifSafeMimeType(
             name,
             bytes,
@@ -358,15 +365,8 @@ export class AttachmentFiles {
           createdAt,
           attachments: attachments.map(manifestAttachment),
         });
-        for (let attempt = 0; ; attempt += 1) {
-          const renamed = yield* Effect.result(
-            attachmentCall(() => rename(temporaryRoot, finalRoot)).pipe(Effect.uninterruptible),
-          );
-          if (Result.isSuccess(renamed)) break;
-          const wait = HELD_TRANSFER_WAITS_MS[attempt];
-          if (wait === undefined || !isHeldTargetError(renamed.failure.cause)) return yield* renamed.failure;
-          yield* Effect.sleep(wait);
-        }
+        yield* retryHeldFile(() => rename(temporaryRoot, finalRoot));
+        yield* this.imageSizes.measure(attachments);
         completed = true;
         return attachments;
       } catch (error) {
@@ -448,6 +448,7 @@ export class AttachmentFiles {
           yield* writeGeneratedManifestEffect(attachment);
           attachments.push(attachment);
         }
+        yield* this.imageSizes.measure(attachments);
         completed = true;
         return attachments;
       } catch (error) {
@@ -520,6 +521,7 @@ export class AttachmentFiles {
           ...(input.ownerThreadId !== undefined ? { ownerThreadId: input.ownerThreadId } : {}),
         };
         yield* writeGeneratedManifestEffect(generatedAttachment);
+        yield* this.imageSizes.measure([generatedAttachment]);
         completed = true;
         return generatedAttachment;
       } catch (error) {
@@ -636,6 +638,18 @@ function manifestAttachment(attachment: StoredAttachment): TransferManifest["att
   };
 }
 
+const retryHeldFile = Effect.fn("Attachments.retryHeldFile")(function* (
+  operation: () => Promise<void>,
+): Effect.fn.Return<void, AttachmentOperationError> {
+  for (let attempt = 0; ; attempt += 1) {
+    const result = yield* Effect.result(attachmentCall(operation).pipe(Effect.uninterruptible));
+    if (Result.isSuccess(result)) return;
+    const wait = HELD_FILE_WAITS_MS[attempt];
+    if (wait === undefined || !isHeldTargetError(result.failure.cause)) return yield* result.failure;
+    yield* Effect.sleep(wait);
+  }
+});
+
 const inspectSourceEffect = Effect.fn("Attachments.inspectSource")(function* (
   sourcePath: string,
 ): Effect.fn.Return<{ path: string; size: number }, AttachmentOperationError> {
@@ -654,6 +668,7 @@ const inspectSourceEffect = Effect.fn("Attachments.inspectSource")(function* (
 
 function sanitizeName(path: string): string {
   const value = basename(path)
+    .normalize("NFC")
     .replace(/[^\p{L}\p{M}\p{N}._ -]+/gu, "-")
     .replace(/^\.+/, "")
     .trim();

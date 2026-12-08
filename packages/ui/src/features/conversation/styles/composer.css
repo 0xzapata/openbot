@@ -26,6 +26,27 @@
   animation-delay: var(--openbot-duration-overlay);
 }
 
+:root[data-openbot-ambient-motion-paused]
+  :is(
+    .agent-row-thinking-dots i,
+    .agent-activity-shine,
+    .agent-activity-shine-text,
+    .image-generation-glow,
+    .media-generation-label[data-shine],
+    .computer-control-dot,
+    .trace-row[data-running] .trace-span-name,
+    .trace-bar[data-running],
+    .task-list-item[data-state="active"] .task-list-item-text,
+    .awaiting-replies-item[data-state="active"] .awaiting-replies-state-label,
+    [data-wait-state="resuming"] .open-waits-row-state
+  ) {
+  animation-play-state: paused;
+}
+
+:root[data-openbot-ambient-motion-paused] .task-list-title[data-showing="task"] .task-list-title-task-text {
+  animation-play-state: running, paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .agent-row-thinking-dots i,
   .team-typing-dots i,
@@ -66,7 +87,7 @@
   }
 
   .image-generation-stage {
-    width: 100%;
+    width: var(--image-generation-width, 100%);
   }
 }
 
@@ -477,10 +498,6 @@
   height: 14px;
 }
 
-.voice-recording-finish svg {
-  stroke-width: 3;
-}
-
 @keyframes voice-morph-content-in {
   from {
     opacity: 0;
@@ -645,6 +662,10 @@
   unicode-bidi: plaintext;
 }
 
+.composer-editor-surface[dir="rtl"] {
+  unicode-bidi: isolate;
+}
+
 .composer-editor-surface[aria-disabled="true"] {
   pointer-events: none;
 }
@@ -710,9 +731,13 @@
   position: absolute;
   top: 2px;
   inset-inline-start: 4px;
+  inset-inline-end: 0;
+  overflow: hidden;
   color: var(--openbot-text-muted);
   font-size: var(--openbot-text-lg);
   line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   pointer-events: none;
   user-select: none;
 }
@@ -970,8 +995,8 @@
 }
 
 .mention-picker-skill-icon > svg {
-  width: 15px;
-  height: 15px;
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
 }
 
 .mention-picker-option > strong {
@@ -1182,8 +1207,8 @@
 }
 
 .composer-upload-failed-icon {
-  width: 18px;
-  height: 18px;
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
   color: var(--openbot-danger-text);
 }
 

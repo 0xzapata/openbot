@@ -20,6 +20,7 @@ export interface AppInfo {
   softwareRendering?: boolean;
   hourCycle?: HourCycle;
   aboveAppsSupport?: AboveAppsSupport;
+  dynamicIslandUnavailable?: boolean;
 }
 
 export const UPDATE_PHASES = [
@@ -89,6 +90,7 @@ export interface UpdatePreference {
   autoDownload: boolean;
   allowRemoteUpdates: boolean;
   autoInstall: boolean;
+  earlyAccess: boolean;
 }
 
 export type UpdatePreferenceChange = Partial<UpdatePreference>;
@@ -118,6 +120,11 @@ export interface HostUpdateStatus {
 }
 
 export type HostUpdateSettingsChange = Partial<Pick<UpdatePreference, "autoDownload" | "autoInstall">>;
+
+export interface HostUpdateEarlyAccess {
+  earlyAccess: boolean;
+  stagedRollout: boolean;
+}
 
 export type ProviderRuntimePhase = "not-downloaded" | "downloading" | "finishing" | "ready" | "download-error";
 
@@ -363,6 +370,7 @@ export interface ComputerUsePermissionApp {
 }
 
 export interface ComputerUseHighlightPlacement {
+  id: string;
   x: number;
   y: number;
   width: number;
@@ -388,6 +396,10 @@ export interface ComputerUseCursorPoint {
 export interface ChatWindowTarget {
   serverId: string;
   agentId: string;
+}
+
+export interface EmailWindowTarget {
+  serverId: string;
 }
 
 export interface SentMessageStats {
@@ -425,4 +437,5 @@ export type ExternalDestination =
   | "grok-bot-export"
   | "hosted-server-contact"
   | "download"
+  | "chrome-extension"
   | "mac-screen-recording";

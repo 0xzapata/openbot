@@ -115,7 +115,13 @@ async function openFixture(root: string): Promise<Fixture> {
     const waits = new AgentWaits({
       store: new AgentWaitStore({ database }),
       mailbox,
-      hooks: { emit: () => {}, ownsRoutine: () => true, hasRoutine: () => true, requireKnownAgent: () => {} },
+      hooks: {
+        emit: () => {},
+        ownsRoutine: () => true,
+        hasRoutine: () => true,
+        requireKnownAgent: () => {},
+        isSideThread: () => false,
+      },
     });
     const scheduler = new RoutineScheduler({
       store,
@@ -137,7 +143,13 @@ async function openFixture(root: string): Promise<Fixture> {
         isRunning: () => false,
         usageLimited: (agentId) => limited.has(agentId),
         routineThread: () => null,
+        waitThread: () => null,
+        queueHold: () => null,
         routineDeleted: () => Effect.void,
+        checkScriptSkips: () => Effect.succeed(false),
+        forkRun: (run) => {
+          Effect.runFork(run);
+        },
       },
     });
     return {
