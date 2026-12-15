@@ -76,7 +76,7 @@ export const messages = {
   "mobile.settings.sessions.title": "Zalogowane urządzenia",
   "mobile.settings.sessions.loading": "Wczytywanie sesji…",
   "mobile.settings.sessions.refresh": "Odśwież sesje",
-  "mobile.settings.sessions.updateFailed": "Nie udało się zaktualizować sesji konta. Odśwież i spróbuj ponownie.",
+  "mobile.settings.sessions.loadFailed": "Nie udało się wczytać zalogowanych urządzeń.",
   "mobile.settings.sessions.empty": "Brak aktywnych sesji konta.",
   "mobile.settings.sessions.row": "{kind} · Ostatnia aktywność: {date}",
   "mobile.settings.sessions.rowCurrent": "{kind} · Ostatnia aktywność: {date} · To urządzenie",
@@ -85,8 +85,11 @@ export const messages = {
   "mobile.settings.sessions.disconnectBody":
     "To kończy także aktywne zdalne połączenia konta. Urządzenie może zalogować się ponownie.",
   "mobile.settings.sessions.disconnect": "Rozłącz",
+  "mobile.settings.sessions.disconnectFailed": "Nie udało się odłączyć urządzenia.",
   "mobile.settings.dictation.footer":
     "Język, w którym mówisz do rozpoznawania telefonu, w rozmowie głosowej i podczas dyktowania. Automatyczny używa języka klawiatury, na której piszesz, a potem pierwszego obsługiwanego języka z ustawień telefonu.",
+  "mobile.settings.dictation.serviceFooter":
+    "Język, w którym mówisz, w rozmowie głosowej i podczas dyktowania. W trybie Automatyczny usługa mowy sama rozpoznaje język.",
   "mobile.settings.dictation.automatic": "Automatyczny",
   "mobile.settings.appearance.title": "Wygląd",
   "mobile.settings.appearance.footer": "Systemowy wygląd jest zgodny z ustawieniem urządzenia.",
@@ -125,7 +128,7 @@ export const messages = {
   "mobile.settings.appearance.messageColorSaturation": "Nasycenie",
   "mobile.settings.appearance.messageColorLightness": "Jasność",
   "mobile.settings.appearance.messageColorFooter":
-    "Z kolorem agenta Twoje wiadomości w czacie z agentem mają kolor tego agenta. Z własnym kolorem Twoje wiadomości we wszystkich czatach mają wybrany kolor. Kolor tekstu zmienia się, aby tekst był czytelny.",
+    "Z kolorem agenta Twoje wiadomości w czacie z agentem mają kolor tego agenta. Z własnym kolorem Twoje wiadomości we wszystkich czatach mają wybrany kolor. Własny kolor to kolor czatu Twojego konta: widzą go też Twoje inne urządzenia i osoby na Twoich serwerach. Kolor tekstu zmienia się, aby tekst był czytelny.",
   "mobile.settings.appearance.bubbleStyle": "Styl dymków",
   "mobile.settings.appearance.bubbleStyleSolid": "Pełny",
   "mobile.settings.appearance.bubbleStyleTint": "Odcień",
@@ -291,7 +294,6 @@ export const messages = {
   "mobile.settings.notificationRules.channels": "Kanały",
   "mobile.settings.notificationRules.offline": "Offline",
   "mobile.settings.notificationRules.loadFailed": "Nie udało się wczytać ustawień powiadomień serwera {server}.",
-  "mobile.settings.notificationRules.retry": "Ponów",
   "mobile.settings.notificationRules.devicesTitle": "Między urządzeniami",
   "mobile.settings.notificationRules.awayOnly": "Wysyłaj na telefon tylko, gdy mnie nie ma",
   "mobile.settings.notificationRules.awayOnlyHint": "Gdy używasz komputera, telefon pozostaje cicho.",
@@ -459,6 +461,7 @@ export const messages = {
   "mobile.settings.voice.unavailable":
     "Ta wersja aplikacji nie umie czytać odpowiedzi na głos. Zaktualizuj aplikację, aby używać rozmowy głosowej.",
   "mobile.settings.voice.removeFailed": "Nie udało się usunąć. Spróbuj ponownie.",
+  "mobile.settings.voice.models.chooseFailed": "Nie udało się przełączyć na ten model. Spróbuj ponownie.",
   "mobile.settings.voice.engine.title": "Głos odpowiedzi",
   "mobile.settings.voice.engine.supertonic": "Supertonic 3",
   "mobile.settings.voice.supertonic.title": "Supertonic 3",
@@ -529,6 +532,8 @@ export const messages = {
   "mobile.settings.voice.languages.title": "Preferowane języki",
   "mobile.settings.voice.languages.rowFooter":
     "Modele, które dobrze znają te języki, są na stronach modeli na górze, jako sugerowane.",
+  "mobile.settings.voice.languages.rowFooterDictation":
+    "Modele, które dobrze znają te języki, są na stronach modeli na górze, jako sugerowane. Język, w którym mówisz, ustawisz w opcji Język dyktowania.",
   "mobile.settings.voice.languages.search": "Szukaj języków",
   "mobile.settings.voice.languages.chosen": "Twoje języki",
   "mobile.settings.voice.languages.all": "Wszystkie języki",
@@ -650,14 +655,9 @@ export const messages = {
   "mobile.settings.voice.server.removeFailed": "Nie udało się usunąć serwera głosowego.",
   "mobile.settings.voice.elevenLabs.recognitionFooter":
     "OpenBot przesyła Twoją mowę do ElevenLabs z jednorazowym tokenem, a ElevenLabs obciąża Twoje konto. Klucz zostaje na tym telefonie.",
-  "mobile.settings.agents.title": "Agenci",
-  "mobile.settings.agents.serversFooter":
-    "Wybierz serwer. Widać tu tylko serwery, na których jesteś właścicielem lub administratorem.",
   "mobile.settings.agents.offline": "Połącz się z tym serwerem, aby zmienić ustawienia jego agentów.",
   "mobile.settings.agents.loadFailed": "Nie udało się odczytać agentów.",
   "mobile.settings.agents.defaults": "Domyślne",
-  "mobile.settings.agents.defaultsFooter": "Agenci stosują te ustawienia, chyba że zmienisz je dla agenta.",
-  "mobile.settings.agents.value": "Domyślnie: {value}",
   "mobile.settings.agents.on": "Włączone",
   "mobile.settings.agents.off": "Wyłączone",
   "mobile.settings.agents.count": "Włączone: {on} z {total}",
@@ -779,7 +779,8 @@ export const messages = {
   "mobile.settings.invite.loadFailed": "Nie udało się wczytać linku z zaproszeniem.",
   "mobile.settings.invite.unavailable": "Linki z zaproszeniem nie są dostępne na tym serwerze kont.",
   "mobile.settings.voice.cues.title": "Dźwięki rozpoczęcia i zakończenia",
-  "mobile.settings.voice.cues.footer": "Odtwarza krótki dźwięk, gdy rozmowa głosowa się zaczyna i gdy się kończy.",
+  "mobile.settings.voice.cues.footer":
+    "Odtwarza krótki dźwięk, gdy rozmowa głosowa się zaczyna, gdy się kończy i za każdym razem, gdy jest Twoja kolej.",
   "mobile.settings.voice.profile.title": "Tylko mój głos",
   "mobile.settings.voice.profile.on": "Włączone",
   "mobile.settings.voice.profile.off": "Wyłączone",

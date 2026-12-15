@@ -5,6 +5,8 @@ import {
   type EmailMessage,
   type EmailMessageRef,
   type EmailPerson,
+  emailReplyAllAddresses,
+  emailReplyFrom,
 } from "@openbot/contracts/ipc";
 import {
   Archive,
@@ -14,9 +16,12 @@ import {
   buttonVariants,
   Check,
   ChevronsUpDown,
+  Dialog,
+  Download,
   DropdownMenu,
   Ellipsis,
   File,
+  FileNameText,
   FolderInput,
   FolderPlus,
   IconButton,
@@ -30,6 +35,7 @@ import {
   Spinner,
   Star,
   Tag,
+  X,
 } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
@@ -37,20 +43,29 @@ import { Composer, composeContent, type EmailDraft, FromMenu } from "./EmailComp
 import { DictationGlow } from "./EmailDictation";
 import { EmailHtmlBody, type EmailHtmlHost } from "./EmailHtmlBody";
 import { moveTo, senderHere, threadHere } from "./EmailList";
-import { FolderMark, MenuMark, openReply, revealSelectedRow, SenderMark, TagMark, useEmailTime } from "./EmailParts";
+import {
+  EmailAddressMenu,
+  FolderMark,
+  MenuMark,
+  openReply,
+  revealSelectedRow,
+  SenderMark,
+  TagMark,
+  useEmailTime,
+} from "./EmailParts";
 import type { EmailReplySuggester } from "./EmailSuggestions";
 import { EmailTemplatePreview } from "./EmailTemplateMenu";
-import { emailTextSegments } from "./email-html";
+import { EMAIL_READER_INPUTS, emailTextSegments } from "./email-html";
 import {
   EMAIL_KEYS,
   type EmailDraftContent,
   type EmailListItem,
+  type EmailModel,
+  type EmailPdfPreview,
   type EmailThreadFile,
   editableDraft,
   newestDraft,
   paragraphsOf,
-  replyAllAddresses,
-  replyFrom,
   replyTarget,
   senderName,
   sentMessages,
@@ -96,23 +111,26 @@ function MessageView(props: {
   collapsed: boolean;
   pictureUrl: PictureUrl | null;
   rich: EmailHtmlHost;
+  onReaderInput: () => void;
 }) {
   const { t } = useText();
   const time = useEmailTime();
   const [open, setOpen] = createSignal(untrack(() => !props.collapsed));
   return (
     <article class="email-message" data-open={open() ? "" : undefined}>
-      <Button
-        type="button"
-        variant="ghost"
-        class="email-message-head"
-        aria-expanded={open() ? "true" : "false"}
-        onClick={() => setOpen(!open())}
-      >
-        <span class="email-message-from">{senderName(props.message.from)}</span>
-        <span class="email-message-address">{props.message.from.address}</span>
-        <span class="email-message-at">{time.full(props.message.at)}</span>
-      </Button>
+      <EmailAddressMenu address={props.message.from.address}>
+        <Button
+          type="button"
+          variant="ghost"
+          class="email-message-head"
+          aria-expanded={open() ? "true" : "false"}
+          onClick={() => setOpen(!open())}
+        >
+          <span class="email-message-from">{senderName(props.message.from)}</span>
+          <span class="email-message-address">{props.message.from.address}</span>
+          <span class="email-message-at">{time.full(props.message.at)}</span>
+        </Button>
+      </EmailAddressMenu>
       <Show when={open()} fallback={<p class="email-message-snippet">{snippetOf(props.message.text)}</p>}>
         <div class="email-message-body">
           <MessagePeople message={props.message} />
@@ -120,7 +138,14 @@ function MessageView(props: {
             when={designOf(props.message, props.pictureUrl)}
             fallback={
               <Show when={props.message.html} fallback={<MessageText text={props.message.text} host={props.rich} />}>
-                {(html) => <EmailHtmlBody message={props.message} html={html()} host={props.rich} />}
+                {(html) => (
+                  <EmailHtmlBody
+                    message={props.message}
+                    html={html()}
+                    host={props.rich}
+                    onReaderInput={props.onReaderInput}
+                  />
+                )}
               </Show>
             }
           >
@@ -130,6 +155,7 @@ function MessageView(props: {
                 subject={props.message.subject}
                 text={props.message.text}
                 pictureUrl={design().pictureUrl}
+                onReaderInput={props.onReaderInput}
               />
             )}
           </Show>
@@ -161,7 +187,9 @@ function PeopleLine(props: { label: string; people: readonly EmailPerson[] }) {
           <For each={props.people}>
             {(person, index) => (
               <>
-                <span title={person.address}>{senderName(person)}</span>
+                <EmailAddressMenu address={person.address}>
+                  <span title={person.address}>{senderName(person)}</span>
+                </EmailAddressMenu>
                 <Show when={index() < props.people.length - 1}>{", "}</Show>
               </>
             )}
@@ -183,7 +211,6 @@ function MessagePeople(props: { message: EmailMessage }) {
 }
 
 const FOLD_KEEPS_LAST = 2;
-const FOLLOW_STOPS = ["pointerdown", "wheel", "touchstart", "keydown"] as const;
 
 function messageKey(message: EmailMessage): string {
   return `${message.ref.folderPath}\u001f${message.ref.uid}`;
@@ -227,11 +254,11 @@ function ThreadMessages(props: { messages: EmailMessage[]; pictureUrl: PictureUr
     const observer = new ResizeObserver(showNewest);
     observer.observe(messages);
     observer.observe(scroller);
-    for (const type of FOLLOW_STOPS) scroller.addEventListener(type, stopFollowing, { passive: true });
+    for (const type of EMAIL_READER_INPUTS) scroller.addEventListener(type, stopFollowing, { passive: true });
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
-      for (const type of FOLLOW_STOPS) scroller.removeEventListener(type, stopFollowing);
+      for (const type of EMAIL_READER_INPUTS) scroller.removeEventListener(type, stopFollowing);
     };
   });
   const unfold = () => {
@@ -260,6 +287,7 @@ function ThreadMessages(props: { messages: EmailMessage[]; pictureUrl: PictureUr
                 collapsed={index() < props.messages.length - 1}
                 pictureUrl={props.pictureUrl}
                 rich={props.rich}
+                onReaderInput={stopFollowing}
               />
             </Show>
           </>
@@ -269,54 +297,155 @@ function ThreadMessages(props: { messages: EmailMessage[]; pictureUrl: PictureUr
   );
 }
 
-function ThreadFile(props: {
+interface ThreadFileProps {
+  model: EmailModel;
+  accountId: string;
   file: EmailThreadFile;
-  canSave: boolean;
-  onSave: (file: EmailThreadFile) => Promise<void>;
-}) {
+}
+
+function PdfDialog(props: ThreadFileProps & { name: string; onClose: () => void }) {
+  const { t } = useText();
+  const [url, setUrl] = createSignal<string | null>();
+  onSettled(() => {
+    let closed = false;
+    let preview: EmailPdfPreview | null = null;
+    const { ref, part } = props.file;
+    void props.model.previewPdf(props.accountId, ref, part).then(
+      (result) => {
+        if (closed) return result?.release();
+        preview = result;
+        setUrl(result?.url ?? null);
+      },
+      () => {
+        if (!closed) setUrl(null);
+      },
+    );
+    return () => {
+      closed = true;
+      preview?.release();
+    };
+  });
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay class="ui-confirm-dialog-overlay">
+          <Dialog.Content as="section" class="ui-dialog-content ui-confirm-dialog email-pdf-dialog">
+            <header class="email-template-dialog-header">
+              <Dialog.Title as="h2" class="ui-confirm-dialog-title email-file-name">
+                <FileNameText name={props.name} />
+              </Dialog.Title>
+              <IconButton label={t("preview.panel.close")} variant="ghost" onClick={() => props.onClose()}>
+                <X aria-hidden="true" />
+              </IconButton>
+            </header>
+            <Show
+              when={url()}
+              fallback={
+                <div class="email-list-status email-grow" role="status">
+                  <Show when={url() === null} fallback={<Spinner label={t("common.loading")} />}>
+                    {t("attachment.error.preview", { name: props.name })}
+                  </Show>
+                </div>
+              }
+            >
+              {(src) => (
+                <div class="email-pdf-viewer">
+                  <iframe class="file-preview-pdf" title={props.name} src={`${src()}#navpanes=0`} />
+                  <svg width="0" height="0" aria-hidden="true">
+                    <filter id="email-pdf-scrollbar" color-interpolation-filters="sRGB">
+                      <feComponentTransfer>
+                        <feFuncR type="table" tableValues="0 .25 .5 .58 .14" />
+                        <feFuncG type="table" tableValues="0 .25 .5 .58 .14" />
+                        <feFuncB type="table" tableValues="0 .25 .5 .58 .14" />
+                      </feComponentTransfer>
+                    </filter>
+                  </svg>
+                </div>
+              )}
+            </Show>
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function ThreadFile(props: ThreadFileProps) {
   const { t, format } = useText();
   const [saving, setSaving] = createSignal(false);
+  const [open, setOpen] = createSignal(false);
+  const name = () => props.file.name || t("attachment.error.fileFallback");
+  const available = () => props.model.canUseFiles && props.file.part !== "";
+  const canPreview = () => available() && props.model.canPreviewPdf && props.file.pdf;
+  const saveLabel = () => t("email.attachment.save", { name: name() });
+  const label = () => (canPreview() ? t("attachment.preview", { name: name() }) : saveLabel());
   const save = async () => {
     if (untrack(saving)) return;
     setSaving(true);
     try {
-      await props.onSave(props.file);
+      await props.model.saveAttachment(props.accountId, props.file.ref, props.file.part);
     } finally {
       setSaving(false);
     }
   };
   return (
-    <li>
+    <li class="email-thread-file">
       <Button
         type="button"
         variant="ghost"
         class="email-file"
-        aria-label={t("email.attachment.save", { name: props.file.name })}
-        aria-busy={saving() ? "true" : undefined}
-        disabled={!props.canSave || props.file.part === ""}
-        onClick={() => void save()}
+        aria-label={label()}
+        aria-haspopup={canPreview() ? "dialog" : undefined}
+        aria-busy={saving() && !canPreview() ? "true" : undefined}
+        disabled={!available()}
+        onClick={() => (canPreview() ? setOpen(true) : void save())}
       >
-        <Show when={saving()} fallback={<File aria-hidden="true" />}>
+        <Show when={saving() && !canPreview()} fallback={<File aria-hidden="true" />}>
           <Spinner size="sm" />
         </Show>
-        <span class="email-file-name">{props.file.name}</span>
+        <span class="email-file-name">
+          <FileNameText name={name()} />
+        </span>
         <span class="email-file-size">{format.fileSize(props.file.size)}</span>
       </Button>
+      <Show when={canPreview()}>
+        <IconButton
+          class="email-file-save"
+          label={saveLabel()}
+          variant="ghost"
+          aria-busy={saving() ? "true" : undefined}
+          onClick={() => void save()}
+        >
+          <Show when={saving()} fallback={<Download aria-hidden="true" />}>
+            <Spinner size="sm" />
+          </Show>
+        </IconButton>
+        <Show when={open()}>
+          <PdfDialog
+            name={name()}
+            model={props.model}
+            accountId={props.accountId}
+            file={props.file}
+            onClose={() => setOpen(false)}
+          />
+        </Show>
+      </Show>
     </li>
   );
 }
 
-function Attachments(props: {
-  files: EmailThreadFile[];
-  canSave: boolean;
-  onSave: (file: EmailThreadFile) => Promise<void>;
-}) {
+function Attachments(props: { files: EmailThreadFile[]; model: EmailModel; accountId: string }) {
   const { t } = useText();
   return (
     <Show when={props.files.length > 0}>
       <ul class="email-files" aria-label={t("email.thread.attachments")}>
-        <For each={props.files} keyed={(file) => file.key}>
-          {(file) => <ThreadFile file={file()} canSave={props.canSave} onSave={props.onSave} />}
+        <For each={props.files} keyed={(file) => `${props.accountId}\u001f${file.key}`}>
+          {(file) => <ThreadFile file={file()} model={props.model} accountId={props.accountId} />}
         </For>
       </ul>
     </Show>
@@ -336,19 +465,21 @@ function ThreadHeading(props: { view: EmailViewState; item: EmailListItem }) {
       <div class="email-heading-text">
         <h3>{props.item.subject}</h3>
         <p>
-          <LabelTooltip
-            content={onlySender() ? t("email.action.allSenders") : t("email.action.onlyFrom", { name: name() })}
-          >
-            <LabelTooltipTrigger
-              as="button"
-              type="button"
-              class="email-heading-sender"
-              aria-pressed={onlySender() ? "true" : "false"}
-              onClick={() => view.setSender(onlySender() ? null : props.item.from.address)}
+          <EmailAddressMenu address={props.item.from.address}>
+            <LabelTooltip
+              content={onlySender() ? t("email.action.allSenders") : t("email.action.onlyFrom", { name: name() })}
             >
-              {name()} <span>{props.item.from.address}</span>
-            </LabelTooltipTrigger>
-          </LabelTooltip>
+              <LabelTooltipTrigger
+                as="button"
+                type="button"
+                class="email-heading-sender"
+                aria-pressed={onlySender() ? "true" : "false"}
+                onClick={() => view.setSender(onlySender() ? null : props.item.from.address)}
+              >
+                {name()} <span>{props.item.from.address}</span>
+              </LabelTooltipTrigger>
+            </LabelTooltip>
+          </EmailAddressMenu>
           <Show when={folderName()}>
             {(label) => (
               <LabelTooltip content={label()}>
@@ -617,7 +748,7 @@ function ReplyBox(props: { view: EmailViewState; item: EmailListItem; messages: 
     if (!current) return "";
     const picked = chosen();
     if (picked && canSendFromEmailAddress(current, picked)) return picked;
-    return replyFrom(current, sent());
+    return emailReplyFrom(current, sent());
   };
   const initial = untrack(() => view.state.replies[key] ?? existing?.text ?? "");
   const initialCc = untrack(() => view.state.replyCc[key] ?? validAddresses(existing?.cc ?? []));
@@ -670,7 +801,7 @@ function ReplyBox(props: { view: EmailViewState; item: EmailListItem; messages: 
   const fileHost = () => (view.model.canUseFiles ? view.model : undefined);
   const replyAll = () => {
     const current = account();
-    return current ? replyAllAddresses(current, props.messages, [target().to.address, from()]) : [];
+    return current ? emailReplyAllAddresses(current, props.messages, [target().to.address, from()]) : [];
   };
   return (
     <Composer
@@ -874,11 +1005,7 @@ export function ReadingPane(props: { view: EmailViewState; item: EmailListItem }
         >
           {(list) => (
             <>
-              <Attachments
-                files={threadFiles(list())}
-                canSave={view.model.canUseFiles}
-                onSave={(file) => view.model.saveAttachment(props.item.accountId, file.ref, file.part)}
-              />
+              <Attachments files={threadFiles(list())} model={view.model} accountId={props.item.accountId} />
               <Show
                 when={view.isDraft(props.item)}
                 fallback={

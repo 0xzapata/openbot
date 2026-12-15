@@ -2,8 +2,8 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/status/provider";
 
 export const messages = {
-  "status.provider.downloadStopped": "İndirme durduruldu. Tekrar deneyin.",
-  "status.provider.downloadFailed": "İndirme başarısız oldu. Tekrar deneyin.",
+  "status.provider.downloadStopped": "İndirme durdu. Yeniden deneyin.",
+  "status.provider.downloadFailed": "İndirme başarısız oldu. Yeniden deneyin.",
   "status.provider.updateWaiting": "Güncelleme, geçerli tur bitince başlar.",
   "status.provider.confirmContinue": "Devam et",
   "status.provider.confirmCancel": "İptal",
@@ -19,6 +19,8 @@ export const messages = {
     "Model sağlayıcısı meşgul veya bir hata verdi. {provider} yeniden deniyor: deneme {attempt}.",
   "status.provider.modelRetryOutOfMemory":
     "Model sunucusunun belleği bu sohbet için yetmedi. {provider} yeniden deniyor: deneme {attempt}. Yeni bir sohbet daha az bellek gerektirir.",
+  "status.provider.modelRetryRateLimited":
+    "Model sağlayıcısı istek sayısını sınırlıyor. {provider} yeniden deniyor: deneme {attempt}.",
   "status.provider.endpointRetryNotFound":
     'OpenBot, "{provider}" adresi olan {host} adresini bulamıyor. Yeniden deniyor: deneme {attempt}.',
   "status.provider.endpointRetryRefused":

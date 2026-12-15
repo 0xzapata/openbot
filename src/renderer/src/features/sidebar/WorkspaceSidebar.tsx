@@ -12,8 +12,9 @@ import { type SidebarPromoCard, SidebarPromoDeck } from "@openbot/ui/features/si
 import { sidebarAgentOrder } from "@openbot/ui/features/sidebar/sidebar-agent-order";
 import { sidebarChannelWaits } from "@openbot/ui/features/sidebar/sidebar-agent-states";
 import { teamMemberName } from "@openbot/ui/features/team/TeamPersonAvatar";
+import { WrappedPromoCard } from "@openbot/ui/features/wrapped/WrappedEntry";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, onSettled, Show } from "solid-js";
 import { appPort } from "../../app-port";
 import { type ChatHistoryEntry, chatHistoryKeys } from "../../chat-history";
 import { useLayout } from "../../layout";
@@ -27,7 +28,12 @@ import { useAgentThreads } from "../agent-threads/agent-threads-context";
 import { sidebarAgentThreads } from "../agent-threads/sidebar-agent-threads";
 import { useAgentActions } from "../agents/agent-actions";
 import { createAgentActivity } from "../agents/agent-activity";
-import { createSideThreadWaitLoading, sideThreadToOpen, threadWaitsOf } from "../agents/agent-thread-attention";
+import {
+  createNewestThreadLoading,
+  createSideThreadWaitLoading,
+  sideThreadToOpen,
+  threadWaitsOf,
+} from "../agents/agent-thread-attention";
 import { useAgents } from "../agents/agents-context";
 import { useChannels } from "../channels/channels-context";
 import { useConversation } from "../conversation/conversation-context";
@@ -42,6 +48,7 @@ import { useSettings } from "../settings/settings-context";
 import { usePresence } from "../team/team-context";
 import { SidebarUpdateIsland } from "../updates/SidebarUpdateIsland";
 import { useWindowPage } from "../window/window-page-context";
+import { useWrapped } from "../wrapped/wrapped-context";
 import { createCommunityCardVisibility } from "./community-card";
 import { DevWorktreeLabel } from "./DevWorktreeLabel";
 import { createSidebarAlertCards, SidebarAlertCards } from "./SidebarAlertCards";
@@ -195,18 +202,33 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
       />
     ),
   };
+  const wrapped = useWrapped();
+  const wrappedPromoCard: SidebarPromoCard = {
+    id: "wrapped",
+    get label() {
+      return t("wrapped.title");
+    },
+    content: () => (
+      <Show when={wrapped.entry()}>
+        {(entry) => (
+          <WrappedPromoCard year={entry().year} onOpen={() => entry().onOpen()} onDismiss={wrapped.dismissPromo} />
+        )}
+      </Show>
+    ),
+  };
   const chromeExtensionCardShown = createMemo(
     () => centralAuth().status === "signed_in" && !chromeExtensionDismissed(),
   );
   const promoCards = createMemo(() => [
+    ...(wrapped.promoShown() ? [wrappedPromoCard] : []),
     ...(chromeExtensionCardShown() ? [chromeExtensionCard] : []),
-    ...(mobileAppDismissed() ? [] : [mobileAppPromoCard]),
+    ...(!mobileAppDismissed() &&
+    serverActions.allServers().some((server) => server.kind === "local" || server.mobileConnectAvailable)
+      ? [mobileAppPromoCard]
+      : []),
   ]);
   const communityCard = createCommunityCardVisibility();
-  const alertCards = createSidebarAlertCards(activeServer);
-  createEffect(serverSettingsOpen, (open, wasOpen) => {
-    if (!open && wasOpen) alertCards.refresh();
-  });
+  const alertCards = createSidebarAlertCards(activeServer, serverSettingsOpen);
 
   const channelsListed = () => channels.supported();
   const sidebarChannels = () =>
@@ -221,6 +243,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
 
   const waits = createMemo(() => threadWaitsOf(pendingPrompts(), approvals()));
   createSideThreadWaitLoading({ tasks: () => agentTasks, agents: agentList, waits });
+  createNewestThreadLoading({ tasks: () => agentTasks, agents: agentList });
   const channelWaits = createMemo(() => sidebarChannelWaits({ channels: visibleChannels(), ...waits() }));
   const activeAgentId = () => (activeDirectMember() || channels.state.selectedId ? "" : (activeAgent()?.id ?? ""));
   const agentChatShown = (agentId: string) => agentId === activeAgentId() && !windowPage.conversationCovered();
@@ -290,6 +313,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
                 addCreatesServer: serverActions.addCreatesServer(),
                 hiddenServers: serverActions.hiddenServers(),
                 credits: windowPage.creditsMenu(),
+                wrapped: wrapped.entry(),
                 ...serverActions.callbacks,
               }
             : undefined

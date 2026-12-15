@@ -40,8 +40,9 @@ input than the added schema costs. A query word that is only in the namespace, o
 such as "read", does not make a result strong. The other results have a short description only. When a
 strong result is an `openbot_browser` tool, the results also include `openbot_browser.run_script` with its
 schema. Agents search for the single actions that they know, such as click, and otherwise do not find the
-multi-step tool (see [Browser](browser.md)). The instructions
-tell the agent to describe a tool only when no search result gave its schema. A search with ready schemas, and each
+multi-step tool (see [Browser](browser.md)). The instructions tell the agent to reuse schemas it has.
+The agent can request up to ten missing schemas in one `tool_describe` call. It can group independent
+file reads in one command or model response. Each approval stays separate. A search with ready schemas, and each
 `tool_describe` result, starts with a `call` note: the tools are not direct tools, so run them with `tool_call`.
 Claude loads its own deferred tools with a search and then calls them directly, and it called a found
 `openbot.list_workflows` as `mcp__openbot__list_workflows`. A search that names a workflow does not get the
@@ -372,8 +373,11 @@ OpenBot unloads a session that has no turn, keeps its identity, and resumes it a
   (`IdleThreadPool` in `src/backend/idle-thread-pool.ts`). The client opens it again from the session.
   An Antigravity turn that ends while one of its tool calls still runs, such as a daemon command, holds
   the session's process (`AcpThread.workHold`, #9551). No idle release closes it, and the provider
-  process stays, until the session does not change for 30 minutes, or for 4 hours at most. When memory
-  is low, `releaseQuietBackgroundThreads` closes a held session that did not change for 10 minutes.
+  process stays, until the session does not change for 30 minutes, or for 4 hours at most. A command
+  that is not a daemon holds the session while it runs, also with no output, until Antigravity reports
+  its end, a Stop, or 4 hours after it started (#23225). Its wake in the agent's own chat waits as long.
+  When memory is low, `releaseQuietBackgroundThreads` closes a held session that did not change for
+  10 minutes.
   When Antigravity loads a session again, it can tell the agent that a server restart stopped its
   subagents and background tasks, also when nothing ran (#15853). So when OpenBot stops a session
   with no turn and no held work, the next prompt to that session starts with a note
@@ -394,6 +398,10 @@ OpenBot unloads a session that has no turn, keeps its identity, and resumes it a
   up to `mcp_optional_startup_grace_ms` (10 s) for each slow server. So `ProviderRuntime` stops an
   idle Codex app server 30 minutes after its last use, not after the 10 minutes of the other
   provider CLIs (#16388). A Workspace only Codex process still stops after 10 minutes.
+- A message to a provider CLI that stopped for idleness is stored at once
+  (`ProviderRuntime.wakesAfterIdleStop`), and the drain starts the CLI again, so the chat shows the
+  agent working during the start. After a failed start, or after any other stop, a send waits for
+  the start and returns its error (#26012). `scripts/opencode-idle-wake-send-e2e.ts` checks both.
 - When the memory of a server is critical, `MemoryHold` releases every idle session of each kind at once.
 - A routine session is ephemeral and is not released.
 - Outside Windows, the Claude, Codex and Pi CLIs start as the leaders of their own process groups
@@ -406,6 +414,35 @@ OpenBot unloads a session that has no turn, keeps its identity, and resumes it a
 `scripts/provider-session-reuse-e2e.ts` checks that the group ends with the Claude and Codex CLIs.
 ACP agents get no group: some leave their shell commands in the agent's group, and the group stop
 would end a server that the user started from the agent.
+
+After a command probe or the Pi process exits, OpenBot waits up to 250 ms for the last output.
+It then closes its readers if a child still holds the pipes open. This does not signal the child.
+The process launcher closes the readers in the process that owns them. An earlier command deadline
+still applies. If a command expires or is cancelled before the launcher is ready, OpenBot removes
+it from the queue. The direct fallback cannot start it later. `bun run test:process-launcher` checks
+both launch paths and the last Pi response when another process holds the pipes open.
+
+## Local turn measurements
+
+The host writes one `[provider-turn]` line per finished trace at log level `info`.
+Run `bun scripts/provider-turn-report.ts <path-to-providers.log>` to group the lines by provider,
+host operating system and end status. To include the previous log, add its path as a second argument.
+Use the `logs/providers` folder in the host's OpenBot data directory. Each optional total includes
+the number of turns that supplied a value. A zero count means the value is unknown.
+
+- Times are in milliseconds. When the delivery time is available, `elapsedMs` includes the wait
+  from submission until the turn starts. `turnMs` starts at `turn/started`. Tool time includes commands.
+  Overlapping intervals count once in each total. Only steps with both events supply time.
+  Compare `timedCommands` with `commands` and check `turnsWithLimitedSteps` for incomplete traces.
+  Command time includes the work of the command. It cannot isolate shell startup.
+- Requests count distinct Codex usage records with new tokens, Claude assistant message IDs, or
+  completed Pi assistant messages. Claude counts each ID once per turn, including background turns
+  and subagent requests. It excludes synthetic messages. Other providers can omit this count.
+  Internal retries can be invisible. The end status shows whether the turn finished. Check answer
+  quality separately.
+- Input counts separate cached reads, uncached input and cache creation. Cost totals separate
+  provider cost reports, provider list prices, local estimates and mixed sources. A provider cost
+  report alone cannot verify a subscription charge.
 
 ## Compaction ownership
 
@@ -1012,8 +1049,10 @@ failure or a lost network comes sooner, and each of its notices keeps the turn o
 
 A provider failure, such as the 502 or 504 of an overloaded endpoint, gets 10 attempts in about 90 s.
 `retryUpdate` of `OPENCODE_ACP_FLAVOR` shows each retry after a provider failure (`provider.internal`),
-a timeout or a lost connection as the turn's status, with the attempt number: OpenCode does not say
-how many attempts it makes. The first output after it replaces the status. When OpenCode gives up, a
+a timeout, a lost connection or a rate limit (`provider.rate-limit`) as the turn's status, with the
+attempt number: OpenCode does not say how many attempts it makes. A rate limit can make OpenCode wait
+for the provider's retry-after time, up to 15 minutes for each attempt, so without this status the chat
+showed only that it waited (#22155). The first output after it replaces the status. When OpenCode gives up, a
 `provider.internal` error shows `error.provider.opencodeProviderFailed`, also when its text matches
 no OpenCode 1 pattern (#10129).
 
@@ -1203,7 +1242,15 @@ file. OpenBot does not read or copy the token; the CLI reads its own file. The r
 signed-out CLI prints a sign-in link and opens no browser, and none of the `AGY_*`, `GEMINI_*`,
 `GOOGLE_*` and `SSH_*` variables of the app. A sign-in prompt on stdout or stderr stops the run at
 once. A sign-in prompt, a timeout or an answer with no usage is a failed read, so the usage gate keeps
-the last reading and waits before the next read. The
+the last reading and waits before the next read. The log line names only the failure (`sign-in`,
+`verify-account` or `other`) and the exit code, never the output: a verification answer holds a link
+with a one-time token. When Google must verify the account ("Eligibility check failed", "Verify your
+account"), the account's usage is `readFailed` with `readFailedReason: "accountVerification"`, in
+place of the last reading, and the ring and the usage details say that Google must verify the account.
+Another failed read that is not a sign-in prompt or a timeout shows `readFailed` only when the account
+has no reading. A good reading, a sign-out and the removal of the account clear the failure. The
+reason reaches joined clients with `usage-read-failed-reason-v1`; a peer without it gets only
+`readFailed`. The
 private home is deleted after the run. With no token file in the account's folder (a saved key, or a
 sign-in that the CLI kept in the OS keyring) there is no reading.
 
@@ -1359,6 +1406,11 @@ hover card lists the Cursor reading too, and the ring draws the reading with the
 `readCursorUsage` directly, as it does for OpenCode, so it does not start the CLI for a reading.
 `scripts/cursor-usage-e2e.ts` covers it.
 
+The Grok reading comes from `_x.ai/billing`, the personal billing of the signed-in account. When
+`_x.ai/auth/info` gives a `teamName`, the team sets the limits and that billing does not apply, so the
+Grok client gives no reading, as the Grok CLI shows no usage for a team account.
+`scripts/grok-team-usage-e2e.ts` covers it.
+
 Team API v1–v5 do not know `cursor`. The host hides Cursor agents, models, status, and sign-in
 state from peers on those versions, and the `providers-v1` to `providers-v3` routes omit it. A route
 that reads an agent ID from the body answers 404 for a hidden agent (`requireVisibleBodyAgent`). A
@@ -1502,7 +1554,12 @@ has no `127.0.0.1` callback and no device code (`localCodeSignIn: null`). A clie
 gives the page and opens no browser, and its `complete` polls Mistral until the user finishes there.
 That is the code sign-in of a joined server (`acp-delegated` in `provider-drivers.ts`): the host gives
 the page as a `link` on the released providers-v8 `codeLoginStart`, and a client offers it only on a
-host with `mistral-code-sign-in-v1`. The
+host with `mistral-code-sign-in-v1`. Vibe 3.2.2 signs in with OIDC. On a host with a display (a
+server runs OpenBot on Xvfb), its automatic choice gives a page that returns to
+`http://127.0.0.1:8766/callback` on the host, which the user's device cannot open (#28165). So this
+sign-in sets `VIBE_CLI_OIDC_FLOW=device`: the page is Mistral's device page with the code filled in.
+Vibe 3.2.1 and earlier use OIDC only when `VIBE_CLI_OIDC_ENABLED` is on, so by default they keep the
+console page and the variable changes nothing. The
 sign-in saves an API key in the system keychain (`ai.mistral.vibe`, `MISTRAL_API_KEY`), or in
 `$VIBE_HOME/.env` when there is no keychain, and can write the provider and console address to
 `config.toml`. `MISTRAL_API_KEY` in OpenBot's environment also signs in. A signed-out process answers
@@ -1885,6 +1942,25 @@ Two holds move an agent:
   after it goes back. The return is marked `cause: "provider-error"`, so the notes read
   `model-switch:provider-error` and `model-switch:provider-error-ended`.
 
+`ModelRecovery` (`src/backend/agent/model-recovery.ts`) decides when an agent goes back after a usage
+limit or a spent balance. Only positive proof lets it go back:
+
+- a turn on the model that started after the newest block and completed;
+- a fresh usage reading of the model's group below 100 %;
+- the reset time that the provider stated, after it passes, when no newer reading shows a full
+  window;
+- a user action: a usage reset, a new key or a new sign-in.
+
+No reading, a failed reading and a timeout are not proof. The return read runs beside the backup's
+work and never holds the queue; it waits up to 35 s. A provider with a usage reader is read again
+after 5 and 10 minutes. When no reading comes, the agent goes back for one try after the hold, and
+the note reads `status.agent.modelTriedAfterLimit`. A limit with no reset time holds the model for
+10 minutes, then 20, 40 and up to 4 hours while the limit comes back with no proof between. A
+reading of a full window also keeps the model out of the backup order of other agents until proof or
+the try, also while the usage is read again; a missing reading alone does not. The state stays in memory, so after a restart the first return reads the usage
+again and counts the restart as the start of a first 10 minute hold. The holds of the gate also stay
+in memory: after a restart, held work runs once on the limited model before the limit holds it again.
+
 A turn that wrote text or ran a tool fails with its error, as with no backup. Tasks, channel tasks,
 a refused `turn/start`, and a provider that fails to start do not fail over. A message runs again at
 most once for each model that failed it, so a move that cannot happen shows the error on the next
@@ -2058,6 +2134,20 @@ for Claude's own sign-in, only a Linux computer can run it (`pasteCodeSignInSupp
 clients offer it for Claude only there: on this computer by its platform, and on a joined server by
 `providers-v3`, which only a host that can run a pasted code advertises. Mobile
 does not offer it yet: the phone signs an account in on the page that the host relays.
+
+An added Gemini account signs in with the same `agy acp --login` link and code as the default
+account (`ANTIGRAVITY_ACCOUNT_CODE_SIGN_IN`, piped input, so it runs on every platform). This
+computer offers it on Linux and Windows. A host on any platform advertises the
+`antigravity-account-code-sign-in-v1` marker (Team API v10) with the providers admin, and the
+desktop with a joined server, the web client and mobile then show "Add account with code" and
+"Log in with code" for Gemini through the released `provider-account-code-v1` routes. A host before
+the marker has the same sign-in (since v0.79.0), but a client cannot know it, so the clients hide the
+action there (#27061). When the CLI cannot open a browser on the host ("No browser is available here" or
+"couldn't open a web browser"), the ACP sign-in fails with `error.provider.geminiNoBrowserUseCode`.
+When the browser sign-in of an account comes from another device, the host stops before it opens a
+page and names the code action: `error.provider.geminiOtherDeviceAccount` ("Add account with code")
+for a new account, `error.provider.geminiOtherDeviceUseCode` ("Log in with code") for an account
+that is already added.
 
 ### Disconnect the own sign-in
 

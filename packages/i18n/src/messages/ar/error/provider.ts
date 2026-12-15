@@ -252,6 +252,8 @@ export const messages = {
     "رفض OpenCode Go الطلب. لا يحل مفتاح API جديد هذه المشكلة. قد لا تكون خطة OpenCode Go نشطة، أو قد يحظر OpenCode Go شبكتك: بعض الخدمات تحظر شبكات VPN أو الخوادم الوكيلة أو بعض البلدان. تأكد من أن خطتك نشطة في OpenCode Console، أو أوقف VPN، ثم حاول مرة أخرى. يمكنك أيضًا اختيار نموذج آخر.",
   "error.provider.opencodeServiceFailure":
     "تعذّر على OpenCode إكمال هذا الدور لأن خدمته المحلية فشلت. أعد المحاولة. إذا استمر الخطأ، أعد ربط OpenCode في الإعدادات.",
+  "error.provider.opencodeStorageFailure":
+    "تعذّر على OpenCode حفظ هذا الدور في التخزين الخاص به، لذا توقف الدور. أرسل رسالتك مرة أخرى. إذا تكرر ذلك كثيرًا، فاجعل عددًا أقل من وكلاء OpenCode يعملون في الوقت نفسه، وتأكد من وجود مساحة فارغة على القرص.",
   "error.provider.opencodeEventTooLarge":
     "توقّف OpenCode لأن أحد الوكلاء فتح ملفًا أكبر مما يستطيع التعامل معه. أوقف هذا عمل جميع وكلاء OpenCode في الوقت نفسه. أرسل رسالتك مرة أخرى. اطلب من وكلائك ألا يفتحوا ملفات أكبر من 7 ميغابايت تقريبًا.",
   "error.provider.opencodeStillStarting": "لم ينتهِ OpenCode من التحميل في الوقت المحدد. سيحاول OpenBot مرة أخرى.",
@@ -267,6 +269,8 @@ export const messages = {
     "نفدت ذاكرة خادم النموذج لهذه المحادثة. ابدأ محادثة جديدة، أو حمّل النموذج بطول سياق أصغر وأدخل النافذة نفسها في إعدادات مزوده في OpenBot.",
   "error.provider.opencodeContextTooSmall":
     "هذه المحادثة لا تتسع في نافذة سياق النموذج. في Ollama أو LM Studio، حمّل النموذج بطول سياق أكبر، وأدخل النافذة نفسها في إعدادات مزوده في OpenBot. أو اختر نموذجًا أكبر.",
+  "error.provider.opencodeTokensPerMinuteTooSmall":
+    "تقبل خطة مزوّد النموذج {limit} رمزًا فقط في الدقيقة. تحتاج هذه الرسالة إلى {requested} رمزًا لأنها تتضمن أيضًا تعليمات الوكيل وأدواته. الانتظار أو رسالة أقصر لا يحل هذه المشكلة. اختر نموذجًا آخر، أو خطة أكبر في حساب المزوّد.",
   "error.provider.opencodeFreeLimit":
     "بلغت نماذج OpenCode المجانية حد الاستخدام. تشترك جميع النماذج المجانية في هذا الحد. للمتابعة، الصق مفتاح OpenCode Go في إعدادات OpenCode، أو اختر نموذجًا من مزوّد آخر.",
   "error.provider.opencodeProviderFailed":
@@ -320,6 +324,10 @@ export const messages = {
   "error.provider.channelNoAnswer":
     "أنهى {provider} الدور بدون إجابة. في القناة، انقر على «متابعة» لتشغيل المهمة مرة أخرى، أو على «إعادة الإسناد» لإعطائها لعضو آخر.",
   "error.provider.acpProcessStopped": "توقف {provider} قبل أن يجيب. أرسل الرسالة مرة أخرى.",
+  "error.provider.lowMemoryStopped":
+    "توقف {provider} بينما كانت ذاكرة هذا الخادم منخفضة. اجعل عددًا أقل من الوكلاء يعمل في الوقت نفسه، ثم أرسل الرسالة مرة أخرى.",
+  "error.provider.lowMemoryStoppedHosted":
+    "توقف {provider} بينما كانت ذاكرة هذا الخادم منخفضة. اجعل عددًا أقل من الوكلاء يعمل في الوقت نفسه، ثم أرسل الرسالة مرة أخرى. تمنح الخطة الأكبر الخادمَ ذاكرة أكثر.",
   "error.provider.chatgptPageFailed": "تعذّر على OpenBot فتح صفحة ربط ChatGPT.",
   "error.provider.noneReady": "لا يوجد مزوّد وكلاء جاهز.",
   "error.provider.claudeTurnActive": "انتظر انتهاء دور Claude النشط قبل تحديث سياقه.",
@@ -370,6 +378,8 @@ export const messages = {
   "error.provider.grokServiceFailure": "خدمة Grok مشغولة أو بها خطأ. أعد المحاولة بعد بضع دقائق، أو اختر نموذجًا آخر.",
   "error.provider.grokConnectionFailed":
     "لا يستطيع Grok الاتصال بخدمته. تحقق من اتصالك بالإنترنت، ثم أرسل الرسالة مرة أخرى.",
+  "error.provider.grokRefused":
+    "رفض نموذج Grok هذا الطلب. غيّر الطلب، أو اختر نموذجًا آخر لهذا الوكيل، ثم حاول مرة أخرى.\n{detail}",
   "error.provider.antigravityRemoteWindowsSignIn":
     "على مضيف Windows، يفتح Gemini صفحة Google على المضيف نفسه. اربط Gemini على الكمبيوتر المضيف.",
   "error.provider.cursorArchivePath": "يحتوي أرشيف Cursor على ملف غير متوقع.",
@@ -420,6 +430,8 @@ export const messages = {
     "رفض Hermes هذه الرسالة قبل أن تبدأ. أرسلها مرة أخرى. إذا رفض Hermes كل رسالة، فأعد تشغيل OpenBot على الكمبيوتر الذي يشغّل هذا الوكيل.",
   "error.provider.hermesConnectionLost":
     "فقد Hermes اتصاله أثناء هذه الرسالة، لذا لا يعرف ما إذا كان العمل قد اكتمل. تحقق مما فعله الوكيل قبل أن ترسل الرسالة مرة أخرى.",
+  "error.provider.hermesModelSwitchFailed":
+    "تعذّر على Hermes التبديل إلى هذا النموذج. تحقّق من اسم النموذج واسم المزوّد في رسالتك، أو اختر نموذجًا لهذا الوكيل من منتقي النماذج.",
   "error.provider.copilotThinkingRejected":
     "تعذّر على GitHub Copilot استخدام هذا النموذج: لم يقبل النموذج إعداد التفكير. اختر نموذجًا آخر لهذا الوكيل، ثم أرسل رسالتك مرة أخرى.",
   "error.provider.copilotAnswerIncomplete":
@@ -459,6 +471,8 @@ export const messages = {
     "حظر {provider} هذه الرسالة بسبب قواعد الأمان الخاصة به. إذا حظر {provider} رسائلك التالية أيضًا، فابدأ دردشة جديدة.",
   "error.provider.codexAudioRefused":
     "لا يستطيع هذا النموذج الاستماع إلى الصوت، لذلك لم يقبل الصوت في هذه الدردشة. بدأ OpenBot جلسة Codex جديدة مع سجل الدردشة. للمتابعة، أرسل طلبك مرة أخرى واطلب من الوكيل أن يعمل بدون الصوت. لفحص الصوت، اختر في قائمة نموذج الوكيل نموذجًا يستطيع الاستماع إلى الصوت.",
+  "error.provider.codexAudioUnreadable":
+    "لم يتمكن النموذج من قراءة الصوت في هذه الدردشة. بدأ OpenBot جلسة Codex جديدة مع سجل الدردشة. حاول مرة أخرى. إذا أرسلت ملفًا صوتيًا، فأرسل ملفًا آخر.",
   "error.provider.codexAccountSettingsUnreadable":
     "لم يتمكن Codex من تحميل إعدادات حساب ChatGPT، لذلك توقف الوكيل. أعد المحاولة. إذا توقف مرة أخرى، فاختر إعادة الاتصال لـ ChatGPT في إعدادات الخادم ← المزوّدون.",
   "error.provider.imageTooSmall":
@@ -483,6 +497,8 @@ export const messages = {
     "تعذّر على Muse تشغيل خادم MCP فحظر MCP في هذه الجلسة. بدأ OpenBot جلسة Muse جديدة بسجل الدردشة. أعد المحاولة. إذا استمر الخطأ، أوقف التحكم في الحاسوب أو خادم MCP الفاشل لهذا الوكيل.",
   "error.provider.claudeSessionMissing":
     "لم يعثر Claude Code على الجلسة المحفوظة لهذه الدردشة. بدأ OpenBot جلسة Claude Code جديدة بسجل الدردشة. أعد المحاولة.",
+  "error.provider.claudeMcpHistoryRefused":
+    "تعذّر على النموذج قراءة استدعاء أداة سابق في هذه الدردشة. بدأ OpenBot جلسة Claude Code جديدة مع سجل الدردشة. حاول مرة أخرى. إذا استمر الخطأ، فاختر نموذجًا آخر.",
   "error.provider.opencodeSessionMissing":
     "لم يعثر OpenCode على الجلسة المحفوظة لهذه الدردشة. بدأ OpenBot جلسة OpenCode جديدة بسجل الدردشة. أعد المحاولة.",
   "error.provider.sessionTurnLimit":
@@ -493,6 +509,10 @@ export const messages = {
   "error.provider.acpSignInStopped": "توقف تسجيل الدخول قبل اكتماله.",
   "error.provider.geminiNoBrowserUseCode":
     "لا يوجد متصفح على هذا الكمبيوتر لتسجيل الدخول إلى Google. اختر «تسجيل الدخول برمز»، وافتح الرابط على أي جهاز، ثم الصق الرمز.",
+  "error.provider.geminiOtherDeviceUseCode":
+    "لا يعرض Gemini صفحة تسجيل الدخول إلا على الكمبيوتر الذي يشغّله. اختر «تسجيل الدخول برمز»، وافتح الرابط على أي جهاز، ثم الصق الرمز.",
+  "error.provider.geminiOtherDeviceAccount":
+    "لا يعرض Gemini صفحة تسجيل الدخول إلا على الكمبيوتر الذي يشغّله. اختر «إضافة حساب برمز»، وافتح الرابط على أي جهاز، ثم الصق الرمز.",
   "error.provider.geminiBrowserUnavailable":
     "تعذّر على Gemini فتح صفحة تسجيل الدخول. ثبّت متصفحًا وxdg-utils، ثم اتصل من جلسة سطح مكتب على هذا المضيف. لا يمكن لخادم بلا سطح مكتب إكمال تسجيل الدخول هذا.",
   "error.provider.geminiBrowserOpenFailed":
@@ -572,6 +592,8 @@ export const messages = {
   "error.provider.accountLimit": "يقبل {provider} {limit} من الحسابات كحد أقصى.",
   "error.provider.accountNotFound": "حساب {provider} هذا غير موجود على هذا الحاسوب. حدّث وأعد المحاولة.",
   "error.provider.accountAlreadyAdded": "حساب {provider} هذا مرتبط بالفعل.",
+  "error.provider.accountAlreadyAddedFromBrowser":
+    "سجّل Google الدخول بحساب {provider} مرتبط بالفعل. يستخدم Google الحساب المسجّل دخوله في متصفح الويب. لإضافة حساب آخر، اختر «إضافة حساب برمز» ثم اختر الحساب في صفحة Google.",
   "error.provider.accountDefault": "لا يمكن إزالة حساب {provider} الأول.",
   "error.provider.accountUsesKey":
     "يستخدم حساب {provider} هذا مفتاح API المحفوظ وليس له تسجيل دخول. غيّر المفتاح في إعدادات الخادم ← المزوّدون.",
@@ -625,6 +647,7 @@ export const messages = {
   "error.provider.museHistoryRequired": "يجب أن يحتفظ Muse بسجل الجلسة.",
   "error.provider.museRequestUnsupported": "طلب خادم Muse غير مدعوم.",
   "error.provider.museConnectionFailed": "فشل اتصال Muse. استأنف المحادثة لاستعادة سجلها المحفوظ.",
+  "error.provider.museChatStopped": "توقف Muse أثناء هذا الرد. أرسل رسالتك مرة أخرى.",
   "error.provider.museUnknownSession": "جلسة Muse غير معروفة.",
   "error.provider.museInvalidToolResult": "نتيجة أداة OpenBot غير صالحة.",
   "error.provider.museMcpRequired": "يجب أن يدعم Muse خوادم MCP للجلسة.",
@@ -650,6 +673,12 @@ export const messages = {
   "error.provider.museSignIn": "سجّل الدخول إلى Muse على الحاسوب المضيف للمتابعة.",
   "error.provider.inceptionSignIn": "أضف مفتاح Inception API للمتابعة.",
   "error.provider.deepseekSignIn": "أضف مفتاح DeepSeek API للمتابعة.",
+  "error.provider.openrouterKeyLimit":
+    "يتجاوز هذا الطلب حد الإنفاق لمفتاح OpenRouter API المحفوظ. تحقق من الحد في صفحة Keys في OpenRouter.",
+  "error.provider.openrouterInFlightBudget":
+    "بلغت طلباتك النشطة حد الإنفاق المؤقت في OpenRouter. انتظر قليلاً ثم حاول مرة أخرى.",
+  "error.provider.openrouterCreditLimit":
+    "رفض OpenRouter هذا الطلب. في OpenRouter، تحقق من حد مفتاح API ضمن Keys والرصيد ضمن Credits. يمكنك أيضًا تجربة نموذج أقل تكلفة.",
   "error.provider.openrouterSignIn": "أضف مفتاح OpenRouter API للمتابعة.",
   "error.provider.terminalLoginFailed":
     "تعذّر فتح نافذة طرفية لتسجيل الدخول. افتح واجهة CLI للمزوّد على هذا المضيف وسجّل الدخول فيها، ثم حدّث المزوّدين.",

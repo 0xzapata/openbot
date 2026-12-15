@@ -1,8 +1,5 @@
 import { ONE_TIME_CODE_LENGTH } from "@openbot/contracts/validation";
 import { Button, Spinner, Typography } from "heroui-native";
-import type { LucideIcon } from "lucide-react-native";
-import ChevronDown from "lucide-react-native/icons/chevron-down";
-import ScanLine from "lucide-react-native/icons/scan-line";
 import { type ReactNode, type Ref, useEffect } from "react";
 import { Pressable, type TextInputInstance, View } from "react-native";
 import Animated, {
@@ -14,7 +11,6 @@ import Animated, {
   withDelay,
   withTiming,
 } from "react-native-reanimated";
-
 import { EmailCodeInput, type EmailCodeInputHandle } from "@/features/auth/components/email-code-input";
 import { EmailField } from "@/features/auth/components/email-field";
 import { SIGN_IN_CONTROL_HEIGHT, useSignInColors } from "@/features/auth/components/sign-in-colors";
@@ -32,6 +28,7 @@ import { formatTimer } from "@/shared/lib/countdown";
 import { haptics } from "@/shared/lib/haptics";
 import { SPLASH_EASE_IN_OUT } from "@/shared/lib/splash-motion";
 import { useText } from "@/shared/lib/text";
+import { ChevronDown, type OpenBotIcon, ScanLine } from "@/shared/ui/icons";
 
 const LABEL_OUT = FadeOut.duration(120).easing(SIGN_IN_TEXT_EASE);
 const LABEL_IN = FadeIn.duration(180).delay(100).easing(SIGN_IN_TEXT_EASE);
@@ -77,7 +74,7 @@ function SignInButton({
   label: string;
   labelKey?: string;
   brand: boolean;
-  icon?: LucideIcon;
+  icon?: OpenBotIcon;
   onPress: () => void;
   busy?: boolean;
   waiting?: boolean;
@@ -356,6 +353,7 @@ export function EmailPane({
             ? "check"
             : "send";
   const inviteRejected = signIn.emailIssue?.code === "invalid_invite_code";
+  const suggestion = signIn.emailIssue?.code === "invalid_email" ? signIn.emailIssue.suggestion : undefined;
   const message = signIn.emailIssue
     ? { key: `email-${signIn.rejection}`, text: signIn.emailIssue.message, color: colors.danger }
     : usesCompanySignIn
@@ -401,6 +399,17 @@ export function EmailPane({
           />
         </View>
         <PaneMessage message={message} spinner={false} reduced={reduced} />
+        {suggestion ? (
+          <View className="flex-row">
+            <TextAction
+              label={t("mobile.auth.email.suggestion", { email: suggestion })}
+              labelKey="suggestion"
+              onPress={() => signIn.setEmail(suggestion)}
+              disabled={sending}
+              reduced={reduced}
+            />
+          </View>
+        ) : null}
       </PaneItem>
       <PaneItem index={3} motion={motion} className="mt-2">
         <SignInButton

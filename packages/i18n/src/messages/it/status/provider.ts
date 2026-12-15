@@ -2,10 +2,10 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/status/provider";
 
 export const messages = {
-  "status.provider.downloadStopped": "Download interrotto. Riprova.",
-  "status.provider.downloadFailed": "Download non riuscito. Riprova.",
+  "status.provider.downloadStopped": "Il download si è fermato. Riprova.",
+  "status.provider.downloadFailed": "Il download è fallito. Riprova.",
   "status.provider.updateWaiting": "L'aggiornamento parte quando finisce il turno in corso.",
-  "status.provider.confirmContinue": "Continua",
+  "status.provider.confirmContinue": "Prosegui",
   "status.provider.confirmCancel": "Annulla",
   "status.provider.retryUnreachable":
     "{provider} non riesce a connettersi al suo server. Tentativo {attempt} di {maxAttempts}.",
@@ -19,6 +19,8 @@ export const messages = {
     "Il fornitore del modello è occupato o ha un errore. {provider} riprova: tentativo {attempt}.",
   "status.provider.modelRetryOutOfMemory":
     "Il server del modello ha esaurito la memoria per questa chat. {provider} riprova: tentativo {attempt}. Una nuova chat richiede meno memoria.",
+  "status.provider.modelRetryRateLimited":
+    "Il fornitore del modello limita il numero di richieste. {provider} riprova: tentativo {attempt}.",
   "status.provider.endpointRetryNotFound":
     'OpenBot non trova {host}, l\'indirizzo di "{provider}". Riprova: tentativo {attempt}.',
   "status.provider.endpointRetryRefused":

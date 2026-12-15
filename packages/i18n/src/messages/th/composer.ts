@@ -95,6 +95,9 @@ export const messages = {
   "composer.placeholder.message": "ส่งข้อความถึง {name}",
   "composer.placeholder.messageAgent": "ส่งข้อความถึงเอเจนต์",
   "composer.placeholder.answer": "พิมพ์คำตอบของคุณ",
+  "composer.suggestion.key": "Tab",
+  "composer.suggestion.use": "ใช้ข้อความที่แนะนำ",
+  "composer.suggestion.description": "ข้อความที่แนะนำ: {text} กด Tab เพื่อใช้ หรือกด Esc เพื่อลบออก",
   "composer.add.label": "เพิ่มในพรอมต์",
   "composer.add.files": "แนบไฟล์",
   "composer.add.teach": "สอนงาน",
@@ -110,7 +113,7 @@ export const messages = {
   "composer.voice.limitReached": "การบันทึกหยุดเมื่อครบ 10 นาที สิ่งที่คุณพูดอยู่ในข้อความแล้ว",
   "composer.voice.microphoneStopped": "ไมโครโฟนหยุดทำงาน สิ่งที่คุณพูดจนถึงตอนนั้นอยู่ในข้อความแล้ว",
   "composer.voice.languageNotice":
-    "การป้อนข้อความด้วยเสียงรู้จัก 25 ภาษายุโรป เช่น ภาษาอังกฤษ ภาษาอื่นต้องใช้โมเดลที่ใหญ่กว่า ({size}) และข้อความจะแสดงหลังจากคุณหยุดพูด",
+    "การพิมพ์ด้วยเสียงตรวจหาภาษาเองได้ใน 25 ภาษายุโรป เช่น ภาษาอังกฤษ สำหรับภาษาอื่น หรือเมื่อคำพูดของคุณออกมาเป็นภาษาที่ไม่ถูกต้อง ให้ใช้โมเดลที่ใหญ่ขึ้น ({size}) จากนั้นข้อความจะแสดงหลังจากหยุดพูด",
   "composer.voice.languageNotice.action": "ฉันพูดภาษาอื่น",
   "composer.send.saveQueued": "บันทึกข้อความในคิว",
   "composer.send.voice": "ส่งข้อความเสียง",

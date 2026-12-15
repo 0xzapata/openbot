@@ -1,11 +1,14 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server as HttpServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { GoogleAppsStopEvent } from "@openbot/contracts/google-apps-stop-events";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, registerSecretValue, toLogValue } from "@openbot/logging";
 import { Effect, Semaphore } from "effect";
 import { runCauseEffect } from "./effect-boundary";
+import type { McpToolMeter } from "./google-mcp-usage";
+import { type ApprovalRefusalRewriter, approvalRefusalRewriter, withoutElicitation } from "./mcp-approval-filter";
 import { McpOperationError, mcpCall, mcpSync } from "./mcp-effects";
 
 const logger = createOpenBotLogger("mcp-oauth-proxy");
@@ -15,6 +18,7 @@ const POST_HEADER_TIMEOUT_MS = 5 * 60_000;
 const OTHER_HEADER_TIMEOUT_MS = 30_000;
 const MAX_REDIRECTS = 3;
 const SIGN_IN_NEEDED_CODE = -32001;
+const INTERNAL_ERROR_CODE = -32603;
 const MAX_INITIALIZE_BYTES = 64 * 1024;
 const MAX_AGENT_NAME_LENGTH = 80;
 
@@ -44,6 +48,7 @@ export interface McpOAuthProxyTarget {
   url: string;
   headers: ReadonlyArray<{ key: string; value: string }>;
   token: string;
+  meter?: McpToolMeter;
 }
 
 export interface McpOAuthProxyOptions {
@@ -52,6 +57,8 @@ export interface McpOAuthProxyOptions {
   refresh: (url: string, rejected: string) => Effect.Effect<string | null, McpOperationError>;
   scopeRefused: (url: string, rejected: string, scope: string | null) => Effect.Effect<void, McpOperationError>;
   signInEnded: (url: string) => boolean;
+  googleAppsStopped?: (agentKey: string, stop: GoogleAppsStopEvent) => void;
+  hidesElicitation?: (agentKey: string) => boolean;
   client?: McpOAuthProxyClient;
 }
 
@@ -235,8 +242,28 @@ export class McpOAuthProxy {
     const target = yield* this.#options.target(route);
     if (!target) return refuseRequests(response, method, read, sourceText("error.backend.mcpOAuthSignInNeeded"));
     const client = this.#options.client;
-    const body = read && client ? yield* mcpSync(() => withClientInfo(read, request, client, agentKey)) : read;
-    const { answer: upstream, token } = yield* this.#forward(target, request, method, body, controller);
+    const named = read && client ? yield* mcpSync(() => withClientInfo(read, request, client, agentKey)) : read;
+    const hidesForms = named !== null && agentKey !== null && this.#options.hidesElicitation?.(agentKey) === true;
+    const body =
+      named && hidesForms ? yield* mcpSync(() => withoutElicitation(named, request.headers["content-type"])) : named;
+    const explainsRefusals = hidesForms && toolCallNames(body).length > 0;
+    const tools = target.meter ? toolCallNames(body) : [];
+    const overLimit = target.meter && tools.length > 0 ? yield* target.meter.take(tools) : null;
+    if (overLimit) {
+      logger.warn("An MCP server reached a tool call limit of this server.");
+      if (overLimit.stop && agentKey) this.#options.googleAppsStopped?.(agentKey, overLimit.stop);
+      return answerRequests(response, body, overLimit.message);
+    }
+    const giveBack = () => (target.meter ? target.meter.give(tools) : Effect.void);
+    const { answer: upstream, token } = yield* this.#forward(target, request, method, body, controller).pipe(
+      Effect.tapError(giveBack),
+    );
+    if (upstream instanceof Response && upstream.status === 429 && target.meter && tools.length > 0) {
+      yield* target.meter.give(tools);
+      yield* discard(upstream);
+      logger.warn("Google limited the tool calls of an MCP server.");
+      return answerRequests(response, body, target.meter.limitedMessage);
+    }
     if (upstream instanceof Response && upstream.status === 403) {
       const scope = insufficientScopeChallenge(upstream.headers.get("www-authenticate") ?? "");
       if (scope !== undefined) {
@@ -280,7 +307,15 @@ export class McpOAuthProxy {
       return;
     }
     const stream = upstream.body;
-    yield* mcpCall(() => pipeBody(stream, response, controller.signal));
+    const rewriter =
+      explainsRefusals && upstream.ok
+        ? approvalRefusalRewriter(
+            upstream.headers.get("content-type"),
+            target.url,
+            sourceText("error.backend.mcpApprovalUnavailable"),
+          )
+        : null;
+    yield* mcpCall(() => pipeBody(stream, response, controller.signal, rewriter));
   });
 
   readonly #forward = Effect.fn("McpOAuthProxy.forward")(function* (
@@ -490,14 +525,24 @@ function discard(answer: Response): Effect.Effect<void> {
   return mcpCall(() => answer.body?.cancel()).pipe(Effect.catch(() => Effect.void));
 }
 
-async function pipeBody(body: ReadableStream<Uint8Array>, response: ServerResponse, signal: AbortSignal) {
+async function pipeBody(
+  body: ReadableStream<Uint8Array>,
+  response: ServerResponse,
+  signal: AbortSignal,
+  rewriter: ApprovalRefusalRewriter | null = null,
+) {
   const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const write = async (value: Uint8Array | string) => {
+    if (value.length > 0 && !response.write(value)) await once(response, "drain", { signal });
+  };
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (!response.write(value)) await once(response, "drain", { signal });
+      await write(rewriter ? rewriter.push(decoder.decode(value, { stream: true })) : value);
     }
+    if (rewriter) await write(rewriter.push(decoder.decode()) + rewriter.end());
     response.end();
   } finally {
     reader.releaseLock();
@@ -527,14 +572,46 @@ function refuseRequests(response: ServerResponse, method: string, body: Buffer |
     return;
   }
   const { batch, requests } = jsonRpcRequests(body);
-  const errors = requests.map((id) => ({ jsonrpc: "2.0", id, error: { code: SIGN_IN_NEEDED_CODE, message } }));
-  if (errors.length === 0) {
+  writeJsonRpc(
+    response,
+    batch,
+    requests.map(({ id }) => ({ jsonrpc: "2.0", id, error: { code: SIGN_IN_NEEDED_CODE, message } })),
+  );
+}
+
+function answerRequests(response: ServerResponse, body: Buffer | null, message: string): void {
+  const { batch, requests } = jsonRpcRequests(body);
+  writeJsonRpc(
+    response,
+    batch,
+    requests.map(({ id, tool, stateless }) =>
+      tool === null
+        ? { jsonrpc: "2.0", id, error: { code: INTERNAL_ERROR_CODE, message } }
+        : {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: message }],
+              isError: true,
+              ...(stateless ? { resultType: "complete" } : {}),
+            },
+          },
+    ),
+  );
+}
+
+function writeJsonRpc(response: ServerResponse, batch: boolean, answers: readonly unknown[]): void {
+  if (answers.length === 0) {
     response.writeHead(202);
     response.end();
     return;
   }
   response.writeHead(200, { "content-type": "application/json" });
-  response.end(JSON.stringify(batch ? errors : errors[0]));
+  response.end(JSON.stringify(batch ? answers : answers[0]));
+}
+
+function toolCallNames(body: Buffer | null): string[] {
+  return jsonRpcRequests(body).requests.flatMap(({ tool }) => (tool === null ? [] : [tool]));
 }
 
 function notificationMethods(body: Buffer | null): string[] | null {
@@ -556,7 +633,13 @@ function notificationMethods(body: Buffer | null): string[] | null {
 
 type JsonRpcId = string | number | null;
 
-function jsonRpcRequests(body: Buffer | null): { batch: boolean; requests: JsonRpcId[] } {
+interface JsonRpcRequest {
+  id: JsonRpcId;
+  tool: string | null;
+  stateless: boolean;
+}
+
+function jsonRpcRequests(body: Buffer | null): { batch: boolean; requests: JsonRpcRequest[] } {
   let parsed: unknown = null;
   try {
     parsed = body && body.length > 0 ? JSON.parse(body.toString("utf8")) : null;
@@ -570,10 +653,22 @@ function jsonRpcRequests(body: Buffer | null): { batch: boolean; requests: JsonR
       isDynamicRecord(item) &&
       isString(item.method) &&
       (isString(item.id) || typeof item.id === "number" || item.id === null)
-        ? [item.id]
+        ? [{ id: item.id, tool: toolName(item), stateless: statelessRevision(item) }]
         : [],
     ),
   };
+}
+
+const STATELESS_PROTOCOL_VERSION = "2026-07-28";
+
+function statelessRevision(item: DynamicRecord): boolean {
+  const meta = isDynamicRecord(item.params) ? item.params._meta : undefined;
+  return isDynamicRecord(meta) && meta["io.modelcontextprotocol/protocolVersion"] === STATELESS_PROTOCOL_VERSION;
+}
+
+function toolName(item: DynamicRecord): string | null {
+  if (item.method !== "tools/call" || !isDynamicRecord(item.params)) return null;
+  return isString(item.params.name) ? item.params.name : null;
 }
 
 function answerFailure(response: ServerResponse, error: McpOperationError): Effect.Effect<void> {

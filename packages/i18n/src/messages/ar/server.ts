@@ -128,6 +128,17 @@ export const messages = {
   "server.local.limitReached": "يمكن أن يكون لديك {limit} خادم كحد أقصى على هذا الحاسوب. احذف واحدًا لإنشاء آخر.",
   "server.local.deleteConfirmTitle": "هل تريد حذف {name}؟",
   "server.local.deleteConfirmDescription": "يوقف OpenBot الخادم وينقل وكلاءه ودردشاته وملفاته إلى سلة المهملات.",
+  "server.local.deleteDefaultDescription":
+    "يُعاد تشغيل OpenBot. يحتفظ بقاعدة البيانات والمحادثات ومجلدات الوكلاء لمدة 30 يومًا ثم ينقلها إلى سلة مهملات النظام. تبقى الملفات المشتركة والتنزيلات والخوادم الأخرى في مكانها.",
+  "server.local.pairingHost": "يستخدم Mobile Connect الخادم {name}.",
+  "server.local.pairingUnavailable": "اختر خادمًا تملكه لإقران هاتف أو سجّل الدخول من هاتفك.",
+  "server.local.deletedDefault": "الخادم المحلي المحذوف",
+  "server.local.retention": "يمكنك استعادة هذا الخادم خلال 30 يومًا من حذفه.",
+  "server.local.restore": "استعادة الخادم",
+  "server.local.restoreDescription": "يستعيد OpenBot الملفات المحلية ثم يعيد التشغيل. قد تحتاج إلى دعوة الأعضاء مجددًا.",
+  "server.local.discard": "نقل إلى المهملات",
+  "server.local.discardDescription":
+    "سينقل OpenBot الملفات الآن إلى سلة مهملات النظام. لن تتمكن بعد ذلك من استعادة هذا الخادم في OpenBot.",
   "server.local.deleting": "جارٍ حذف الخادم…",
   "server.local.deletedTitle": "تم حذف {name}",
   "server.install.title": "خادم جديد على كمبيوتر آخر",
@@ -394,9 +405,13 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "اعرض صفحة CRM للمالكين والمسؤولين، واسمح للوكلاء بقراءة CRM، وزامن Stripe. عند إيقافه تبقى البيانات.",
-  "server.settings.experimentalEmail": "البريد",
-  "server.settings.experimentalEmailDescription":
+  "server.settings.email": "البريد",
+  "server.settings.emailDescription":
     "اعرض صفحة البريد لكل الأعضاء، وافحص صناديق البريد بحثًا عن رسائل جديدة. عند إيقافه تبقى الحسابات.",
+  "server.settings.emailDefault": "صندوق البريد الافتراضي",
+  "server.settings.emailDefaultDescription":
+    "تفتح صفحة البريد على صندوق البريد هذا. تعرض التطبيقات من إصدار سابق صندوق البريد هذا فقط.",
+  "server.settings.emailMailboxEmpty": "اربط صندوق بريد أولاً.",
   "server.settings.agentDefaultsTitle": "الإعدادات الافتراضية للوكلاء",
   "server.settings.threadsCard": "السلاسل والمنطقة الزمنية",
   "server.settings.creditsCard": "الأرصدة",
@@ -497,6 +512,7 @@ export const messages = {
   "server.settings.signalHomePlaceSydney": "سيدني",
   "server.settings.signalHomePlaceSingapore": "سنغافورة",
   "server.settings.signalHomePlaceTokyo": "طوكيو",
+  "server.settings.signalHomePlaceSaoPaulo": "ساو باولو",
   "server.settings.voiceModel.section": "التعرّف على الكلام",
   "server.settings.voiceModel.description":
     "يستخدم الوكلاء على هذا الخادم هذا النموذج لتفريغ صوت مقاطع الفيديو التي لا تحتوي على ترجمة نصية.",
@@ -832,7 +848,7 @@ export const messages = {
   "server.update.path.container":
     "على مضيف Docker، اسحب صورة OpenBot الجديدة وأنشئ الحاوية مرة أخرى بأحجام البيانات نفسها. انتظر انتهاء العمل النشط أولًا. احتفظ بالأحجام الحالية للحفاظ على بياناتك.",
   "server.update.path.manual":
-    "لا يستطيع هذا التثبيت استبدال نفسه. اطلب من مسؤول المضيف تثبيت الإصدار المتوافق من github.com/nightly-labs/openbot/releases. احتفظ ببيانات OpenBot الحالية.",
+    "لا يستطيع هذا التثبيت استبدال نفسه. اطلب من مسؤول المضيف تثبيت الإصدار المتوافق من github.com/openbot-hub/openbot/releases. احتفظ ببيانات OpenBot الحالية.",
   "server.update.path.unavailable": "هذا إصدار تطوير. استخدم إصدارًا مثبّتًا من OpenBot للتحقق من وجود تحديثات.",
   "server.update.check": "التحقق من وجود تحديثات",
   "server.update.start": "التحديث عند الخمول",
@@ -930,6 +946,16 @@ export const messages = {
     "طبيعي: يرسل الوكلاء تحديثات قصيرة أثناء العمل وتعرضها الدردشة. كلاسيكي: يرد الوكلاء مرة واحدة عند الانتهاء.",
   "server.settings.responseStyleNatural": "طبيعي",
   "server.settings.responseStyleClassic": "كلاسيكي",
+  "server.settings.customBehavior": "سلوك مخصص",
+  "server.settings.customBehaviorDescription":
+    "أخبر كل وكيل عنك وكيف يتصرف. يستخدم الوكلاء هذه النصوص أيضًا في محادثات كل عضو في هذا الخادم.",
+  "server.settings.aboutUser": "نبذة عني",
+  "server.settings.aboutUserResize": "تغيير حجم نبذة عني",
+  "server.settings.aboutUserPlaceholder": "اسمك وعملك وما يجب أن يعرفه الوكلاء عنك.",
+  "server.settings.sharedRules": "قواعد لكل وكيل",
+  "server.settings.sharedRulesResize": "تغيير حجم القواعد",
+  "server.settings.sharedRulesPlaceholder": "مثال: اكتب بالإنجليزية البريطانية. اسأل قبل أن ترسل بريدًا إلكترونيًا.",
+  "server.settings.sharedInstructionsLoadFailed": "تعذّر تحميل نبذة عني والقواعد.",
   "server.settings.personalityLoadFailed": "تعذّر تحميل شخصية الخادم.",
   "server.ownerTransfer.title": "الملكية",
   "server.ownerTransfer.ownerTitle": "أنت مالك هذا الخادم",
@@ -968,4 +994,32 @@ export const messages = {
   "server.settings.remoteChatContent": "تحميل المحتوى البعيد في الدردشات",
   "server.settings.remoteChatContentDescription":
     "اعرض في الدردشات الصور وأيقونات المواقع والمخططات والصفحات التي تحمّل محتوى من مواقع أخرى. عند إيقاف هذا الخيار، لا يُحمَّل هذا المحتوى إلا بعد نقرة، فلا تعرف المواقع الأخرى متى تُفتح دردشة. ينطبق هذا على كل من في هذا الخادم.",
+  "server.settings.computerAccessTitle": "حاسوبك",
+  "server.settings.computerAccess": "مشاركة هذا الحاسوب مع الوكلاء",
+  "server.settings.computerAccessDescription":
+    "عندها يمكن للوكلاء في هذا الخادم تشغيل الأوامر وقراءة الملفات وكتابتها وفتح الصفحات والتقاط لقطات الشاشة على هذا الحاسوب عندما تطلب منهم ذلك. لا تستخدم هذه الميزة إلا رسائلك أنت، وفقط ما دام OpenBot مفتوحًا هنا.",
+  "server.settings.computerAccessMode": "الموافقة",
+  "server.settings.computerAccessAsk": "السؤال في كل مرة",
+  "server.settings.computerAccessFull": "وصول كامل",
+  "server.settings.computerAccessAskDescription":
+    "يسألك OpenBot قبل كل إجراء. يمكنك السماح دائمًا لوكيل حتى توقف المشاركة أو تُغلق OpenBot.",
+  "server.settings.computerAccessFullDescription":
+    "ينفّذ الوكلاء الإجراءات دون سؤال. لا تستخدم هذا الخيار إلا على خادم تثق به: فمن يتحكم فيه يمكنه عندها التحكم في هذا الحاسوب.",
+  "server.settings.computerAccessLoadFailed": "تعذّر تحميل إعداد مشاركة الحاسوب.",
+  "server.computer.approve.title": "وكيل يريد استخدام هذا الحاسوب",
+  "server.computer.approve.message": "يريد {agent} على {server} تنفيذ ما يلي على حاسوبك:",
+  "server.computer.approve.run": "تشغيل أمر في {folder}:\n\n{command}",
+  "server.computer.approve.readFile": "قراءة الملف {path}",
+  "server.computer.approve.writeFile": "كتابة الملف {path}:\n\n{text}",
+  "server.computer.approve.appendFile": "إضافة نص إلى الملف {path}:\n\n{text}",
+  "server.computer.approve.listDirectory": "عرض محتويات المجلد {path}",
+  "server.computer.approve.open": "فتح {target}",
+  "server.computer.approve.screenshot": "التقاط لقطة شاشة للشاشة الرئيسية",
+  "server.computer.approve.rename": "إعادة تسمية هذا الكمبيوتر إلى {name}",
+  "server.computer.approve.deny": "رفض",
+  "server.computer.approve.allow": "سماح",
+  "server.computer.approve.always": "السماح دائمًا لهذا الوكيل",
+  "server.settings.computerName": "اسم الكمبيوتر",
+  "server.settings.computerNameDescription":
+    "يستخدم الوكلاء هذا الاسم لهذا الكمبيوتر. ترى كل الخوادم التي تشاركه معها الاسم نفسه. اتركه فارغًا لاستخدام اسم النظام.",
 } as const satisfies PartialTranslation<typeof source>;

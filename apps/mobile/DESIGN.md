@@ -33,7 +33,7 @@ All text uses Inter, the desktop and web font, with the system font as fallback.
 | Search integrated with navigation | `Stack.SearchBar` and native toolbar search slots | Do not place a HeroUI input inside a handmade navigation bar. The home search field and the Marketplace field are the documented exceptions; see [Home search](#home-search) and [Marketplace search](#marketplace-search). |
 | Header and bottom toolbar actions or menus | `Stack.Toolbar` native items | Let the platform render placement, materials, menus, and interaction behavior. |
 | Route-level modals and form sheets | Expo Router native presentations | Prefer native modal or form-sheet presentation over a custom full-screen overlay. |
-| Native pickers, switches, sliders, menus, and grouped system forms | `@expo/ui` | Use when the interaction should look and behave like a platform control. Keep every `@expo/ui` tree inside `Host`. Import `MenuView` from `@/shared/components/menu-view`, not `@expo/ui/community/menu`. iOS keeps the native menu. Android draws the HeroUI `Menu`, because the Material menu takes the device palette and shape, and shows a Lucide icon for each SF Symbol `image` that the component maps. Add the mapping when you use a new symbol. |
+| Native pickers, switches, sliders, menus, and grouped system forms | `@expo/ui` | Use when the interaction should look and behave like a platform control. Keep every `@expo/ui` tree inside `Host`. Import `MenuView` from `@/shared/components/menu-view`. iOS keeps the native menu. Android draws the HeroUI `Menu` to keep the app palette and shape. It shows an OpenBot icon for each mapped SF Symbol `image`. Add the mapping when you use a new symbol. |
 | Large or unbounded data lists | React Native `FlatList` or an approved virtualized list. The chat uses Legend List (`@legendapp/list`) | Do not use a non-virtualized component for feeds or large search results. |
 | Custom in-content glass surface | `expo-glass-effect` | Use sparingly, only when glass is part of the product content rather than navigation chrome. Provide non-glass and reduced-transparency behavior. |
 
@@ -48,7 +48,7 @@ Native ownership takes priority over HeroUI for navigation chrome. HeroUI owners
 (on iOS; Android draws the bar header blur of the big header, and the solid Material bar before Android 12). Android pads the list by the header height, because it has no content inset.
 - Avoid forcing opaque colors or bespoke backgrounds onto native chrome unless the product requirement explicitly calls for it. Let the operating system adapt materials to the platform version, appearance, accessibility settings, and scroll state.
 - Treat older iOS versions and Android as first-class fallbacks. The interface must remain complete and readable when Liquid Glass is unavailable or reduced transparency is enabled.
-- Use platform-native icons in native navigation (`sf` on iOS and the corresponding Material icon on Android). Use the existing application icon convention for HeroUI content.
+- Use platform-native icons in native navigation (`sf` on iOS and the corresponding Material icon on Android). For HeroUI content, import OpenBot icons from `@/shared/ui/icons`.
 
 ### Big headers
 
@@ -109,6 +109,32 @@ Agent and channel rows on Home use `ChatRowHeading` (`features/agents/components
   (`AvatarCutout`), so the backdrop shows through it. A row paints the ring with the row color,
   because a row is opaque.
 - Home shows no server name. The drawer shows the servers.
+
+### Threads
+
+The Threads screen (`features/servers/screens/server-tasks-screen.tsx`) groups the open threads by
+agent. Each heading shows a small agent picture, the agent name and a chevron. The picture uses
+the same badges as Home for work, unread replies and requests that need the user. The agent
+that needs the user, works or has new replies comes first. Under the heading are its 3 most important
+threads (needs the user, working, new replies, failed, waiting, then the newest), and "more" opens the
+threads of that agent.
+
+- Agent names use 14 pt semibold in the secondary text color. A screen reader announces the
+  total thread count. The "more" link shows how many threads remain.
+- A thin line separates agent groups. Each group has 12 pt of space on each side of the line.
+  Thread rows and the "more" link start at the 20 pt page margin. Grouped titles use 16 pt
+  primary text, regular for read threads and semibold for unread threads. Times use 13 pt
+  regular with tabular digits. The single-agent list keeps its dividers between threads.
+- The first line shows the title and time. The second line shows the status. A request for
+  user input uses the warning color and the same text as Home. It comes from the attention
+  queue or a live thread wait. Progress uses the thinking shine. New replies use the accent
+  color and errors use the danger color. Queued threads show the reason for the wait.
+  A completed, read thread shows “Done” in muted text. The “more” link also uses muted text.
+- A title that the model still names shows the thinking shine. The new title fades in.
+- The threads of one agent show its picture beside the big title. Neither screen shows the server name.
+- The rows move with `LinearTransition` on the UI thread.
+- The + of all threads opens the agent search sheet (`new-task`); an agent opens its draft thread, the
+  same page as "New thread" in the agent chat. The + of one agent opens that draft thread directly.
 
 ### Marketplace search
 
@@ -499,6 +525,53 @@ Any fallback away from this ownership model must be explained in the change: wha
 AI agents must follow the same workflow and must not infer component APIs from memory. Before changing Expo Router, `@expo/ui`, or other Expo UI code, confirm the installed Expo major version and use its versioned documentation. Before using a HeroUI Native component, confirm the installed package API or project usage.
 
 An AI-generated UI change is incomplete when it introduces a custom navigation or search surface that a native API can own, duplicates an available HeroUI component, adds a second theme, or omits platform and accessibility fallbacks.
+
+## States other than success
+
+Every state that is not the success path uses one rule for its kind. Use the shared parts in
+`src/shared/components/states/` and `src/shared/lib/state-feedback.ts`. Do not make a local copy.
+
+| Kind | Rule | Use |
+| --- | --- | --- |
+| Could not load, whole screen | Icon tile, heading, body, error code, "Try again" | `LoadFailedView` |
+| Could not load, part of a screen | One red line with "Retry"; the rest of the screen stays | `RetryLine` |
+| Offline, saved copy | One status line under the title: reconnecting with the attempt and countdown, or offline with "Saved copy" and "Try now". The list stays | `ConnectionHeaderStatus` |
+| Action failed | Bottom sheet with a sad Bloub, title, body, error code with Copy, the action and Close | `showFailureAlert` |
+| Form error | Error under the field; a failed save shows red text and the code under the form, and the draft stays | `SheetFormField` `error`, `SaveError` with `cause` |
+| Not available | The row stays visible. Its page names the real cause: no permission, the server needs an update, or the server is offline | `UnavailableView` |
+| Phone permission | Sheet with an icon, the reason and "Open Settings" | `showPermissionSheet` |
+| Blocking | A sheet that the user cannot close, with one action | `BlockingOverlay`, `BlockingSheet` |
+| Confirm | Bottom sheet with a puzzled Bloub, title, body, the action (red when it deletes) and Cancel | `showConfirmSheet` |
+| Done | No toast or badge. The changed row or screen shows the result, with a success haptic | `haptics` |
+| Message not sent | A line under the bubble with visible Retry and Edit | chat outbox status |
+| Agent problem | A notice on the right edge of the timeline, colored by the cause, with one action under it | chat event rows |
+
+The HeroUI `secondary` button keeps its rounded-square shape, which matches the squircle tiles in
+the screens, with the control fill and a semibold label in the main text color (`global.css`). Do not
+use the stock style with an accent-colored label, and do not make it a pill.
+
+Inline actions in these states are plain semibold text in the main text color: `InlineAction`
+(HeroUI `Button variant="ghost" size="sm"`). Do not use accent-colored text links in content. Action
+rows in grouped settings lists keep their accent color.
+
+The sheets are one state layer (`StateLayer` in `src/app/_layout.tsx`) above the app:
+`FullWindowOverlay` on iOS and a transparent `Modal` on Android, like `UpdateRequiredOverlay` and
+`AppLockOverlay`. They are not routes, because a failure can come from a store, from inside a native
+form sheet or while the user is signed out, and a route cannot open over all of them. The app lock
+mounts after the layer, so it covers it. Sign-out clears the layer. `Alert.alert` stays only for
+prompts that are not a confirmation, such as a page dialog in the browser.
+
+State sheets come in fast: the scrim fades in and the sheet slides up in 120 ms with no spring, and
+both fade out in 80 ms. Do not add a longer or springy motion to a state sheet.
+
+A state or blocking sheet floats 8 pt from the sides of the screen. On iOS it is also 8 pt above the
+bottom edge, and its bottom padding clears the home indicator. On Android it stays above the
+navigation bar. On Android the sheet shows only after its `Modal` fills the screen
+(`useSettledOverlay`), because the first frame of the modal is shorter and the sheet jumps down.
+The scrim or backdrop shows at once, so the app lock never shows the app behind it.
+A state sheet hides the keyboard when it opens: on iOS the keyboard window is above the overlay and
+covers the sheet. A failure of a session that ended opens no sheet, because the "Session ended" sheet
+covers it.
 
 ## Haptics
 

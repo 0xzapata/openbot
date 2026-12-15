@@ -122,6 +122,7 @@ import {
   openBrowserProxyRelay,
   type RelayExit,
   type RelayExitFailure,
+  type RelaySiteRefusal,
   socksExit,
 } from "./browser-profiles/browser-proxy-relay";
 import type { BrowserProxyConnection } from "./browser-profiles/browser-proxy-store";
@@ -261,6 +262,7 @@ const OPEN_REDIRECT_WAIT_MS = 5_000;
 const AGENT_OPEN_LOAD_TIMEOUT_MS = 30_000;
 const AGENT_OPEN_SETTLE_MS = 5_000;
 const SIGN_IN_STORAGE_WRITE_TIMEOUT_MS = 5_000;
+const SIGN_IN_STORAGE_WORLD = 1_021;
 const SERVICE_WORKER_CLEAR_WAIT_MS = 10_000;
 const OPEN_REDIRECT_READS = 2;
 const TOOL_QUEUE_WAIT_MS = 120_000;
@@ -594,6 +596,8 @@ export class BrowserHost {
   readonly #profileProxy: (profileId: string) => BrowserProxyConnection | null;
   readonly #onProxyStatusChanged: () => void;
   readonly #computerExit: (memberId: string) => RelayExit;
+  readonly #computerOnline: (memberId: string) => boolean;
+  readonly #computerName: (memberId: string) => string | null;
   readonly #appliedProxies = new Map<string, AppliedProxy>();
   readonly #proxyLock = Semaphore.makeUnsafe(1);
   readonly #proxyFailures = new Map<string, { failure: BrowserProxyFailure; memberId: string | null }>();
@@ -655,14 +659,17 @@ export class BrowserHost {
     { ownerThreadId: string | null; ownerAgentId: string | null; sharedThreadIds: ReadonlySet<string> }
   >();
   readonly #memoryLow: () => boolean;
+  readonly #idleMemoryLow: Effect.Effect<boolean>;
   readonly #memoryCritical: () => boolean;
   readonly #tabLimit: () => number;
   readonly #idleTabSweep: NodeJS.Timeout;
   #pageChangeTimer: NodeJS.Timeout | null = null;
   #pageChangePending = false;
   readonly #awakeTabGraceMs: number;
+  readonly #lowMemoryTabSleepMs: number;
   readonly #idleTabFreezeMs: number;
   readonly #webPreferences: ReturnType<typeof browserWebPreferences>;
+  readonly #serviceWorkerPreload: string | undefined;
 
   constructor(
     window: BrowserWindow,
@@ -673,6 +680,7 @@ export class BrowserHost {
       recordingMaxConcurrent?: number;
       recordingMaxAggregateBytes?: number;
       memoryLow?: () => boolean;
+      idleMemoryLow?: Effect.Effect<boolean>;
       memoryCritical?: () => boolean;
       tabLimit?: () => number;
       browserProfile?: (agentId: string) => AgentBrowserProfile;
@@ -681,9 +689,12 @@ export class BrowserHost {
       profileProxy?: (profileId: string) => BrowserProxyConnection | null;
       onProxyStatusChanged?: () => void;
       computerExit?: (memberId: string) => RelayExit;
+      computerOnline?: (memberId: string) => boolean;
+      computerName?: (memberId: string) => string | null;
       quitShortcut?: (input: Input) => boolean;
       pagePreload?: string;
-      tabSleep?: { sweepMs: number; awakeGraceMs: number; freezeMs?: number };
+      serviceWorkerPreload?: string;
+      tabSleep?: { sweepMs: number; awakeGraceMs: number; freezeMs?: number; lowMemoryMs?: number };
       siteMemories?: (agentId: string, hostname: string) => BrowserSiteMemory[];
       userBrowsing?: BrowserUserBrowsing;
       hideFromWindowSwitchers?: (window: BaseWindow) => void;
@@ -702,9 +713,11 @@ export class BrowserHost {
       window.once("closed", () => this.#closeBackgroundWindow());
     }
     this.#memoryLow = options.memoryLow ?? (() => false);
+    this.#idleMemoryLow = options.idleMemoryLow ?? Effect.sync(this.#memoryLow);
     this.#memoryCritical = options.memoryCritical ?? (() => false);
     this.#tabLimit = options.tabLimit ?? (() => INPUT_LIMITS.browserTabs);
     this.#awakeTabGraceMs = options.tabSleep?.awakeGraceMs ?? AWAKE_TAB_GRACE_MS;
+    this.#lowMemoryTabSleepMs = options.tabSleep?.lowMemoryMs ?? LOW_MEMORY_TAB_SLEEP_MS;
     this.#idleTabFreezeMs = options.tabSleep?.freezeMs ?? IDLE_TAB_FREEZE_MS;
     this.#browserProfile = options.browserProfile ?? (() => ({ kind: "shared" }));
     this.#profileExists = options.profileExists ?? (() => false);
@@ -712,11 +725,14 @@ export class BrowserHost {
     this.#profileProxy = options.profileProxy ?? (() => null);
     this.#onProxyStatusChanged = options.onProxyStatusChanged ?? (() => {});
     this.#computerExit = options.computerExit ?? (() => () => Promise.reject(new Error("No computer exit")));
+    this.#computerOnline = options.computerOnline ?? (() => true);
+    this.#computerName = options.computerName ?? (() => null);
     this.#quitShortcut = options.quitShortcut ?? (() => false);
     this.#siteMemories = options.siteMemories ?? (() => []);
     this.#userBrowsing = options.userBrowsing ?? null;
     this.#hideFromWindowSwitchers = options.hideFromWindowSwitchers ?? (() => {});
     this.#webPreferences = browserWebPreferences(options.pagePreload);
+    this.#serviceWorkerPreload = options.serviceWorkerPreload;
     this.#downloadsRoot = downloadsRoot;
     this.#downloadStallMs = options.downloadStallMs ?? DOWNLOAD_STALL_MS;
     this.#statePath = statePath;
@@ -811,7 +827,16 @@ export class BrowserHost {
   readonly #sleepIdleTabs = Effect.fn("BrowserHost.sleepIdleTabs")(function* (this: BrowserHost) {
     const now = Date.now();
     this.#throttleHiddenTabs(now);
-    const idleMs = this.#memoryLow() ? LOW_MEMORY_TAB_SLEEP_MS : IDLE_TAB_SLEEP_MS;
+    const checkMemory = [...this.#tabs.values()].some(
+      (tab) =>
+        !tab.pendingRestore &&
+        now - tab.lastUsedAt >= this.#lowMemoryTabSleepMs &&
+        now - tab.lastUsedAt < IDLE_TAB_SLEEP_MS &&
+        this.#maySleep(tab) &&
+        !this.#tabInUse(tab),
+    );
+    const idleMs = checkMemory && (yield* this.#idleMemoryLow) ? this.#lowMemoryTabSleepMs : IDLE_TAB_SLEEP_MS;
+    if (this.#destroying) return;
     const awake: BrowserHostTab[] = [];
     for (const tab of this.#tabs.values()) {
       if (tab.pendingRestore || !this.#mayRest(tab)) continue;
@@ -948,7 +973,7 @@ export class BrowserHost {
       (tab.ownerThreadId !== null || tab.ownerAgentId !== null) &&
       !tab.closing &&
       !tab.contents.isDestroyed() &&
-      !tab.hasSharedBrowsingContext &&
+      !tab.openerTabId &&
       ![...this.#tabs.values()].some((child) => child.openerTabId === tab.id) &&
       !tab.engine.hasUploadDocuments()
     );
@@ -1402,10 +1427,11 @@ export class BrowserHost {
     const stored =
       storage && storage.entries.length > 0 && storage.origin === page.origin
         ? yield* browserCall(() =>
-            tab.contents.executeJavaScript(
-              `((origin, entries) => { if (location.origin !== origin) return 0; let set = 0; for (const [name, value] of entries) { try { localStorage.setItem(name, value); set += 1; } catch {} } return set; })(${JSON.stringify(storage.origin)}, ${JSON.stringify(storage.entries.map((entry) => [entry.name, entry.value]))})`,
-              true,
-            ),
+            tab.contents.executeJavaScriptInIsolatedWorld(SIGN_IN_STORAGE_WORLD, [
+              {
+                code: `((origin, entries) => { if (location.origin !== origin) return 0; let set = 0; for (const [name, value] of entries) { try { localStorage.setItem(name, value); set += 1; } catch {} } return set; })(${JSON.stringify(storage.origin)}, ${JSON.stringify(storage.entries.map((entry) => [entry.name, entry.value]))})`,
+              },
+            ]),
           ).pipe(
             Effect.timeoutOption(SIGN_IN_STORAGE_WRITE_TIMEOUT_MS),
             Effect.map((set) => (Option.isSome(set) && isNumber(set.value) ? set.value : 0)),
@@ -1591,7 +1617,7 @@ export class BrowserHost {
       const active = this.#activeTabId ? this.#tabs.get(this.#activeTabId) : undefined;
       if (active) {
         active.focusOnVisible = browserHadFocus;
-        yield* this.#wake(active);
+        if (this.#visible) yield* this.#wake(active);
       }
     }
     this.#syncAttachedView();
@@ -1849,6 +1875,7 @@ export class BrowserHost {
       );
     const protection = { origin: url.origin, submitted: false, replaced: false, running: false };
     tab.secret = protection;
+    this.#elementNotes.secretChanged(tab);
     stopCookieBanners(tab.contents);
     this.#syncAttachedView();
     return yield* Effect.gen({ self: this }, function* () {
@@ -1917,6 +1944,7 @@ export class BrowserHost {
             tab.secret = undefined;
             this.#syncAttachedView();
             this.#emitChanged();
+            this.#elementNotes.secretChanged(tab);
           }
         },
         submit: (secret: string, vault: boolean, code?: string) =>
@@ -2042,6 +2070,7 @@ export class BrowserHost {
                     this.#syncAttachedView();
                   }
                   this.#emitChanged();
+                  this.#elementNotes.secretChanged(tab);
                 }),
               ),
             );
@@ -2053,6 +2082,7 @@ export class BrowserHost {
         Effect.gen({ self: this }, function* () {
           tab.secret = undefined;
           this.#syncAttachedView();
+          this.#elementNotes.secretChanged(tab);
           const reason = error.cause instanceof Error ? ` ${error.cause.message.replace(/\.?\s*$/u, ".")}` : "";
           return yield* browserFailure(
             new Error(`Secure authentication is unavailable.${reason} Correct the request, or use browser takeover.`),
@@ -2464,7 +2494,7 @@ export class BrowserHost {
         yield* browserSync(() => this.#requireNoKeptPassword(tab, "Browser screenshot"));
         const image = yield* boundEngineOperation(
           tab,
-          tab.engine.screenshot(target, Date.now() + 10_000, true),
+          this.#elementNotes.withoutPassivePins(tab, tab.engine.screenshot(target, Date.now() + 10_000, true)),
           10_000,
           "Browser screenshot timed out.",
           keepQueueBlocked,
@@ -2835,7 +2865,7 @@ export class BrowserHost {
               undefined,
               undefined,
               (read) =>
-                Effect.gen(function* () {
+                Effect.gen({ self: this }, function* () {
                   const recommended =
                     mode === "auto" && read.recommendImage && !tab.filledCard && !tab.secretShown && !tab.keptSecrets;
                   const imageCurrent = hasCurrentImage(tab);
@@ -2854,7 +2884,7 @@ export class BrowserHost {
                   }
                   const image = yield* boundEngineOperation(
                     tab,
-                    tab.engine.screenshot(undefined, undefined, true),
+                    this.#elementNotes.withoutPassivePins(tab, tab.engine.screenshot(undefined, undefined, true)),
                     10_000,
                     "Browser screenshot timed out.",
                     keepQueueBlocked,
@@ -3860,7 +3890,7 @@ export class BrowserHost {
     failure: BrowserOperationError,
     url: string,
   ) {
-    const proxyFailure = this.#proxyLoadFailure(tab, failure);
+    const proxyFailure = this.#proxyLoadFailure(tab, failure, url);
     if (proxyFailure !== failure || chromiumErrorCode(String(failure.cause)) !== EMPTY_RESPONSE_ERROR_CODE)
       return proxyFailure;
     const route = yield* Effect.tryPromise(() => this.#tabSession(tab).resolveProxy(url)).pipe(
@@ -3878,7 +3908,7 @@ export class BrowserHost {
     );
   }).bind(this);
 
-  #proxyLoadFailure(tab: BrowserHostTab, failure: BrowserOperationError): BrowserOperationError {
+  #proxyLoadFailure(tab: BrowserHostTab, failure: BrowserOperationError, url: string): BrowserOperationError {
     const proxy = this.#tabProxy(tab);
     const proxyError = proxyErrorInText(String(failure.cause));
     if (proxyError === undefined) return failure;
@@ -3888,15 +3918,7 @@ export class BrowserHost {
       return computerProxy ? browserFailure(new Error(sourceText("error.backend.browserSystemProxyFailed"))) : failure;
     }
     if (proxy.kind === "computer")
-      return browserFailure(
-        new Error(
-          sourceText(
-            this.#tabRelay(tab)?.exitFailure() === "address"
-              ? "error.backend.browserProxyComputerLocalAddress"
-              : "error.backend.browserProxyComputerUnreachable",
-          ),
-        ),
-      );
+      return browserFailure(new Error(this.#computerFailureText(tab, proxy.memberId, url)));
     const reason = this.#proxyFailures.get(proxy.proxyId)?.failure ?? this.#tabProxyFailure(tab, proxyError);
     return browserFailure(
       new Error(
@@ -3905,6 +3927,29 @@ export class BrowserHost {
           : sourceText("error.backend.browserProxyUnreachable", { name: proxy.host }),
       ),
     );
+  }
+
+  #computerFailureText(tab: BrowserHostTab, memberId: string, url: string): string {
+    const relay = this.#tabRelay(tab);
+    if (relay?.exitFailure() === "address") return sourceText("error.backend.browserProxyComputerLocalAddress");
+    const siteRefusal = this.#siteRefusal(tab, url);
+    if (siteRefusal === "lookup") return sourceText("error.backend.browserProxyComputerSiteNotFound");
+    if (siteRefusal === "connect") return sourceText("error.backend.browserProxyComputerSiteNoAnswer");
+    if (this.#computerOnline(memberId)) return sourceText("error.backend.browserProxyComputerUnreachable");
+    const name = this.#computerName(memberId);
+    return name === null
+      ? sourceText("error.backend.browserProxyComputerOffline")
+      : sourceText("error.backend.browserProxyMemberComputerOffline", { name });
+  }
+
+  #siteRefusal(tab: BrowserHostTab, url: string): RelaySiteRefusal | null {
+    const relay = this.#tabRelay(tab);
+    if (relay === null) return null;
+    try {
+      return relay.siteRefusal(new URL(url).hostname);
+    } catch {
+      return null;
+    }
   }
 
   proxyFailure(proxyId: string): BrowserProxyFailure | null {
@@ -4004,7 +4049,17 @@ export class BrowserHost {
     return view;
   }
 
+  #registerServiceWorkerPreload(target: Session): void {
+    const filePath = this.#serviceWorkerPreload;
+    if (filePath === undefined) return;
+    const registered = target
+      .getPreloadScripts()
+      .some((script) => script.type === "service-worker" && script.filePath === filePath);
+    if (!registered) target.registerPreloadScript({ type: "service-worker", filePath });
+  }
+
   #configureSession(target: Session, keepSessionCookies: boolean): void {
+    this.#registerServiceWorkerPreload(target);
     app.userAgentFallback = sessionBrowserUserAgent(app.userAgentFallback);
     target.setUserAgent(sessionBrowserUserAgent(target.getUserAgent()), preferredBrowserLanguageCodes());
     const hintRequests = new BrowserHintRequests();
@@ -4051,7 +4106,7 @@ export class BrowserHost {
       const tab = [...this.#tabs.values()].find((candidate) => candidate.contents.id === details.webContentsId);
       const proxyError = PROXY_ERRORS.get(details.error);
       if (tab && details.resourceType === "mainFrame" && proxyError !== undefined) {
-        const failure = this.#tabProxyFailure(tab, proxyError);
+        const failure = this.#siteRefusal(tab, details.url) === null ? this.#tabProxyFailure(tab, proxyError) : null;
         this.#noteProxyLoad(tab, failure === "address" ? null : failure);
       }
       if (!tab || tab.secret || tab.keptSecrets) return;

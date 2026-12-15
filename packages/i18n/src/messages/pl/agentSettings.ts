@@ -135,6 +135,7 @@ export const messages = {
   "agentSettings.voice.other": "Inne",
   "agentSettings.voice.liveFor": "Rozmowa głosowa: {name}",
   "agentSettings.voice.spokenFor": "Odpowiedzi czytane na głos: {name}",
+  "agentSettings.voice.liveNote": "Zmiany w Rozmowie głosowej działają od następnej rozmowy.",
   "agentSettings.voice.list.title": "Głosy agentów",
   "agentSettings.voice.list.search": "Szukaj agentów",
   "agentSettings.voice.list.distinct": "Daj każdemu agentowi inny głos",
@@ -270,6 +271,9 @@ export const messages = {
     many: "Skonfigurowane: {count}",
     other: "Skonfigurowane: {count}",
   },
+  "agentSettings.checkIn.label": "Sprawdza sam z siebie",
+  "agentSettings.checkIn.routineName": "Sprawdzanie",
+  "agentSettings.checkIn.failed": "Nie udało się zmienić sprawdzania. Spróbuj ponownie.",
   "agentSettings.runtime.workspaceNote":
     "Tryb „Tylko obszar roboczy” ogranicza zapis do obszaru roboczego tego agenta, folderu współdzielonego i folderów tymczasowych. Odczyt i sieć pozostają dostępne.",
   "agentSettings.runtime.workspaceEnforcedCommand":
@@ -291,6 +295,17 @@ export const messages = {
   "agentSettings.builtinMemory.title": "Pamięć OpenBot",
   "agentSettings.builtinMemory.description":
     "Agent zapisuje i czyta własne wspomnienia. Wyłącz, aby używać tylko aplikacji pamięci, takiej jak Mem0. Zapisane wspomnienia zostają.",
+  "agentSettings.memorySource.title": "Pamięć",
+  "agentSettings.memorySource.openbot": "OpenBot",
+  "agentSettings.memorySource.off": "Wyłączona",
+  "agentSettings.memorySource.account": "Konto {name}",
+  "agentSettings.memorySource.signedIn": "Zalogowano",
+  "agentSettings.memorySource.signIn": "Zaloguj się",
+  "agentSettings.memorySource.signingIn": "Logowanie",
+  "agentSettings.memorySource.signInTitle": "Zaloguj się do {name} dla agenta {agent}",
+  "agentSettings.memorySource.signInDescription":
+    "{agent} zapisuje i wyszukuje swoje wspomnienia na twoim koncie {name}. Każdy agent używa własnego logowania. Wspomnienia zapisane przez OpenBot zostają.",
+  "agentSettings.memorySource.readFailed": "Nie udało się odczytać ustawienia pamięci.",
   "agentSettings.browserProfile.label": "Profil przeglądarki",
   "agentSettings.browserProfile.shared": "Wspólny",
   "agentSettings.browserProfile.agent": "Tylko ten agent",

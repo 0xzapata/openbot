@@ -9,8 +9,6 @@ import {
 import type { UseQueryResult } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { Typography } from "heroui-native";
-import UserRound from "lucide-react-native/icons/user-round";
-import UsersRound from "lucide-react-native/icons/users-round";
 import { Fragment } from "react";
 import { Alert } from "react-native";
 import { useCSSVariable, useUniwind } from "uniwind";
@@ -32,7 +30,9 @@ import { SettingsContent, SettingsRow, SettingsSection } from "@/features/settin
 import { SettingsSwitch } from "@/features/settings/components/settings-controls";
 import { useMobileWorkspaceActions } from "@/features/workspace/context/mobile-workspace-context";
 import type { MobileAgent, MobileServer } from "@/features/workspace/model/workspace-types";
+import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { type MobileText, useText } from "@/shared/lib/text";
+import { UserRound, UsersRound } from "@/shared/ui/icons";
 
 const AVATAR_SIZE = 32;
 const ICON_SIZE = 20;
@@ -114,7 +114,7 @@ export function WhatsAppConnectorPage({
           : "mobile.server.connectors.whatsapp.removeEffectKept",
       ),
     ].join("\n\n");
-    Alert.alert(t("mobile.server.connectors.whatsapp.disconnectTitle", { number }), body, [
+    showConfirmSheet(t("mobile.server.connectors.whatsapp.disconnectTitle", { number }), body, [
       { text: t("mobile.server.connectors.whatsapp.keep"), style: "cancel" },
       {
         text: t("mobile.server.connectors.disconnect"),
@@ -214,7 +214,7 @@ export function WhatsAppConnectorPage({
         attention={attention > 0}
         description={t("mobile.server.connectors.whatsapp.description")}
       />
-      <ConnectorError message={failure} />
+      <ConnectorError message={failure} cause={action.error ?? query.error} />
       {connections.map((connection, index) => {
         const kind = connectionKind(connection);
         const name = whatsappNumberName(connection);

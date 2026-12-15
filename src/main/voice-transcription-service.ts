@@ -289,10 +289,14 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
                   return { text };
                 }).pipe(
                   Effect.mapError((error) => {
-                    logger.error(
-                      `Voice transcription of ${audioSeconds}s failed after ${Date.now() - startedAt}ms.`,
-                      errorCategory(error.cause),
-                    );
+                    const category = errorCategory(error.cause);
+                    if (category === "not-understood")
+                      logger.info(`Voice transcription of ${audioSeconds}s gave only a repeat loop.`);
+                    else
+                      logger.error(
+                        `Voice transcription of ${audioSeconds}s failed after ${Date.now() - startedAt}ms.`,
+                        category,
+                      );
                     return new VoiceOperationError({ cause: userFacingError(error.cause) });
                   }),
                 );
@@ -501,8 +505,12 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     stream.session.cancel();
   }
 
+  hasLocalRuntime(): boolean {
+    return existsSync(this.#addonPath);
+  }
+
   #runtimeMissing(modelId: LocalVoiceModelId): VoiceModelStatus | null {
-    if (existsSync(this.#addonPath)) return null;
+    if (this.hasLocalRuntime()) return null;
     const status: VoiceModelStatus = { modelId, phase: "error", progress: null, message: RUNTIME_UNAVAILABLE_MESSAGE };
     this.emit("modelStatus", status);
     return status;
@@ -675,9 +683,7 @@ function streamError(cause: unknown): VoiceOperationError {
   });
 }
 
-function errorCategory(
-  error: unknown,
-): "unknown" | "timeout" | "runtime-unavailable" | "model-load-failed" | "inference-failed" | "host-exited" {
+function errorCategory(error: unknown): "unknown" | "timeout" | VoiceTranscriptionFailure | "host-exited" {
   if (error instanceof HostFailure) return error.category;
   if (!(error instanceof Error)) return "unknown";
   if (error.message === sourceText("error.voice.transcriptionTimedOut")) return "timeout";
@@ -689,5 +695,7 @@ function userFacingError(error: unknown): Error {
   if (error instanceof HostFailure && error.category === "runtime-unavailable") {
     return new Error(sourceText("error.voice.prepareRequired"));
   }
+  if (error instanceof HostFailure && error.category === "not-understood")
+    return new Error(sourceText("error.voice.notUnderstood"));
   return new Error(sourceText("error.voice.transcriptionFailed"));
 }

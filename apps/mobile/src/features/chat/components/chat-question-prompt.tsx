@@ -2,12 +2,9 @@ import type { ConversationQuestionPrompt } from "@openbot/contracts/ipc";
 import { type ConversationUiBlock, UI_CHOICE_QUESTION_ID } from "@openbot/contracts/ui-blocks";
 import { Button, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import Check from "lucide-react-native/icons/check";
-import ChevronLeft from "lucide-react-native/icons/chevron-left";
-import ChevronRight from "lucide-react-native/icons/chevron-right";
-import X from "lucide-react-native/icons/x";
 import { View } from "react-native";
 import { useChatCardSurface } from "@/features/chat/components/chat-bubble-fill";
+import { ChatHealthRequest } from "@/features/chat/components/chat-health-request";
 import { ChatLocationRequest } from "@/features/chat/components/chat-location-request";
 import {
   answeredSelect,
@@ -23,6 +20,7 @@ import {
 } from "@/features/chat/components/chat-ui-block-cards";
 import { ChatVaultRequest } from "@/features/chat/components/chat-vault-request";
 import type { QuestionPromptController } from "@/features/chat/components/use-question-prompt";
+import { healthRequestOf } from "@/features/chat/model/health-request";
 import { isLocationRequest } from "@/features/chat/model/location-request";
 import { answeredPromptResolution, promptAnswerLabel } from "@/features/chat/model/question-prompt";
 import { vaultRequestOf } from "@/features/chat/model/vault-request";
@@ -31,6 +29,7 @@ import { useMobileWorkspaceSelector } from "@/features/workspace/context/mobile-
 import { haptics } from "@/shared/lib/haptics";
 import { useText } from "@/shared/lib/text";
 import { MIRROR_IN_RTL } from "@/shared/lib/text-direction";
+import { Check, ChevronLeft, ChevronRight, X } from "@/shared/ui/icons";
 
 export function ChatQuestionPrompt({
   serverId,
@@ -65,6 +64,19 @@ export function ChatQuestionPrompt({
         onActivate={onActivate}
       />
     );
+  const healthRequest = healthRequestOf(uiBlock);
+  if (healthRequest && uiBlock)
+    return (
+      <ChatHealthRequest
+        serverId={serverId}
+        prompt={prompt}
+        uiBlock={uiBlock}
+        request={healthRequest}
+        controller={controller}
+        canSend={canSend}
+        onActivate={onActivate}
+      />
+    );
   if (uiBlock && isLocationRequest(uiBlock))
     return (
       <ChatLocationRequest
@@ -91,6 +103,7 @@ export function ChatQuestionPrompt({
           <QuestionText
             question={formTitle ?? prompt.questions[0]?.question ?? ""}
             variant="body"
+            header={formTitle ? undefined : prompt.questions[0]?.header}
             remoteContent={remoteContent}
           />
         )}
@@ -130,7 +143,12 @@ export function ChatQuestionPrompt({
         ) : (
           prompt.questions.map((item) => (
             <View key={item.id} className="gap-1">
-              <QuestionText question={item.question} variant="secondary" remoteContent={remoteContent} />
+              <QuestionText
+                question={item.question}
+                variant="secondary"
+                header={item.header}
+                remoteContent={remoteContent}
+              />
               {resolution.status === "answered" ? (
                 <Typography>
                   {item.id === UI_CHOICE_QUESTION_ID
@@ -185,7 +203,12 @@ export function ChatQuestionPrompt({
         {pageTitle ? <QuestionText question={pageTitle} variant="title" remoteContent={remoteContent} /> : null}
         {givenQuestions.map((item) => (
           <View key={item.id} className="gap-0.5 pb-1">
-            <QuestionText question={item.question} variant="secondary" remoteContent={remoteContent} />
+            <QuestionText
+              question={item.question}
+              variant="secondary"
+              header={item.header}
+              remoteContent={remoteContent}
+            />
             <Typography type="body-sm" weight="medium">
               {promptAnswerLabel(item, givenResolution, t)}
             </Typography>
@@ -194,6 +217,7 @@ export function ChatQuestionPrompt({
         <QuestionText
           question={question.question}
           variant={pageTitle ? "body" : "title"}
+          header={question.header}
           remoteContent={remoteContent}
         />
         {question.detail ? <QuestionDetail detail={question.detail} remoteContent={remoteContent} /> : null}

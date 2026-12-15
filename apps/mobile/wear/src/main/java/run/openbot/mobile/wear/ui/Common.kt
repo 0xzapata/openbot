@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +42,7 @@ import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
@@ -141,6 +142,28 @@ fun WatchScreen(
   }
 }
 
+fun Modifier.fitsRound(scope: TransformingLazyColumnItemScope, spec: TransformationSpec): Modifier =
+  with(scope) {
+    this@fitsRound.transformedHeight(scope, spec).graphicsLayer {
+      with(spec) { applyContainerTransformation(scrollProgress) }
+    }
+  }
+
+@Composable
+fun TransformingLazyColumnItemScope.roundTextModifier(spec: TransformationSpec): Modifier =
+  Modifier.fitsRound(this, spec)
+    .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding, ListHeaderDefaults.minimumBottomListContentPadding)
+
+@Composable
+fun TransformingLazyColumnItemScope.listButtonModifier(spec: TransformationSpec): Modifier =
+  Modifier.fillMaxWidth().transformedHeight(this, spec).minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+
+fun TransformingLazyColumnScope.roundItem(spec: TransformationSpec, key: Any? = null, content: @Composable () -> Unit) {
+  item(key = key) {
+    Box(Modifier.fillMaxWidth().then(roundTextModifier(spec)), contentAlignment = Alignment.Center) { content() }
+  }
+}
+
 @Composable
 fun TransformingLazyColumnItemScope.ActionButton(
   spec: TransformationSpec,
@@ -153,7 +176,7 @@ fun TransformingLazyColumnItemScope.ActionButton(
 ) {
   Button(
     onClick = onClick,
-    modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+    modifier = listButtonModifier(spec),
     enabled = enabled,
     colors = colors,
     transformation = SurfaceTransformation(spec),
@@ -166,7 +189,10 @@ fun TransformingLazyColumnItemScope.ActionButton(
 @Composable
 fun TransformingLazyColumnItemScope.SectionHeader(spec: TransformationSpec, title: String, color: Color = Color.Unspecified) {
   ListHeader(
-    modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+    modifier =
+      Modifier.fillMaxWidth()
+        .transformedHeight(this, spec)
+        .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding, ListHeaderDefaults.minimumBottomListContentPadding),
     transformation = SurfaceTransformation(spec),
     contentColor = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color,
   ) {
@@ -175,16 +201,22 @@ fun TransformingLazyColumnItemScope.SectionHeader(spec: TransformationSpec, titl
 }
 
 @Composable
-fun TextCard(
+fun TransformingLazyColumnItemScope.PreviewCard(
+  spec: TransformationSpec,
   text: String,
-  modifier: Modifier = Modifier,
-  lines: Int? = 3,
+  lines: Int,
+  onOpen: () -> Unit,
   monospaced: Boolean = false,
-  onOpen: (() -> Unit)? = null,
   onFits: ((Boolean) -> Unit)? = null,
 ) {
   val fits by rememberUpdatedState(onFits)
-  val body: @Composable () -> Unit = {
+  Card(
+    onClick = onOpen,
+    modifier = Modifier.fillMaxWidth().transformedHeight(this, spec).minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
+    colors = CardDefaults.cardColors(containerColor = WatchTones.Card, contentColor = Color.White),
+    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    transformation = SurfaceTransformation(spec),
+  ) {
     Text(
       text = text,
       modifier = Modifier.fillMaxWidth(),
@@ -194,29 +226,10 @@ fun TextCard(
         } else {
           MaterialTheme.typography.bodyMedium
         },
-      maxLines = lines ?: Int.MAX_VALUE,
+      maxLines = lines,
       overflow = TextOverflow.Ellipsis,
       onTextLayout = { layout -> fits?.invoke(!layout.hasVisualOverflow) },
     )
-  }
-  if (onOpen != null) {
-    Card(
-      onClick = onOpen,
-      modifier = modifier.fillMaxWidth(),
-      colors = CardDefaults.cardColors(containerColor = WatchTones.Card, contentColor = Color.White),
-      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-      body()
-    }
-  } else {
-    Box(
-      modifier
-        .fillMaxWidth()
-        .background(WatchTones.Card, RoundedCornerShape(16.dp))
-        .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-      body()
-    }
   }
 }
 

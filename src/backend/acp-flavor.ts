@@ -10,6 +10,7 @@ import { agentProviderName } from "@openbot/contracts/agent-providers";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { type CauseCode, classifyFailure } from "@openbot/telemetry";
+import { NETWORK_FAILURE_TEXT } from "./acp-sign-in";
 import type { GeneratedMediaKind } from "./agent/image-generation";
 import { PLAN_APPROVE, PLAN_STOP, PLAN_UNANSWERED, planApprovalQuestion } from "./agent/plan-approval";
 import { isPlanLimitDiagnostic } from "./agent/provider-diagnostics";
@@ -34,7 +35,7 @@ export interface AcpCompactionNotice {
   readonly status: "running" | "completed" | "failed";
 }
 
-export type AcpRetryCause = "unreachable" | "outOfMemory" | "serverError";
+export type AcpRetryCause = "unreachable" | "outOfMemory" | "serverError" | "rateLimited";
 
 export type AcpConnectionFailure = "notFound" | "refused" | "certificate" | "unknown";
 
@@ -117,7 +118,7 @@ export interface AcpFlavor {
   sessionBusy?(error: unknown): boolean;
   sessionStillActive?(error: unknown): boolean;
   configConflict?(error: unknown): boolean;
-  staleSession?(error: unknown): boolean;
+  staleSession?(error: unknown, sessionId: string): boolean;
   keepModelsOnRefreshFailure?: true;
   partialModelsAtStart?: true;
   noModelsAfterRetry?(): string;
@@ -133,9 +134,11 @@ export interface AcpFlavor {
   sessionFiles?(argv: readonly string[], sessionId: string): readonly string[];
   effortCategories?: readonly string[];
   promptMediaBase64Bytes?: number;
+  modelHearsAudio?(modelId: string): boolean;
   sessionProcesses?: true;
   modelsLoadWithSession?: true;
   sessionProcessesBefore?: string;
+  computerUseSessionProcesses?: true;
   sdkHarness?: {
     failedSession(stderrLine: string): string | undefined;
     answerIsFailure: RegExp;
@@ -159,6 +162,7 @@ export interface AcpFlavor {
   interruptToolsOnStop?: true;
   streamAnswerBeforePromptReturns?: true;
   thoughtsInsideAnswer?: true;
+  thoughtPartIds?: RegExp;
   leadingTaggedThoughts?: true;
   resumesAnswerAfterThought?: { report: RegExp };
   promptOpenForBackgroundTasks?: true;
@@ -208,6 +212,7 @@ export interface AcpFlavor {
   noiseChunk?: RegExp;
   signInLostChunk?: RegExp;
   signInUnusable?(error: RequestError): string | null;
+  startUnreachable?(error: RequestError): string | null;
   planUsedUpChunk?: RegExp;
   connectionLostChunk?: RegExp;
   emptyReplyChunk?: RegExp;
@@ -215,6 +220,7 @@ export interface AcpFlavor {
   mcpCallInputNamesServer?: true;
   bridgeToolsWithoutCard?: true;
   toolNameInTitle?: true;
+  serverToolTitle?: true;
   sessionMeta?: NewSessionRequest["_meta"];
   workspaceAsAdditionalDirectory?: true;
   loadInsteadOfResume?: { missing(response: LoadSessionResponse): boolean };
@@ -223,6 +229,7 @@ export interface AcpFlavor {
   userQuestions?: AcpUserRequest;
   planApproval?: AcpUserRequest;
   mcpElicitationMethod?: string;
+  elicitationQuestionInTitle?: true;
 }
 
 interface AcpUserRequest {
@@ -259,7 +266,12 @@ export const COPILOT_ACP_FLAVOR: AcpFlavor = {
   failureCause: (error) => (COPILOT_PLAN_USED_UP_TEXT.test(errorText(error)) ? "usage_limit" : null),
   signInUnusable: (error) =>
     COPILOT_ACCOUNT_REFUSED.test(errorText(error)) ? sourceText("error.provider.copilotAccountRefused") : null,
+  startUnreachable: (error) =>
+    (isRecord(error.data) && error.data.category === "connection") || NETWORK_FAILURE_TEXT.test(error.message)
+      ? sourceText("error.provider.serviceUnreachableTryAgain", { provider: agentProviderName("copilot") })
+      : null,
   compactsItself: true,
+  openToolStallMs: 30 * 60_000,
   clientMeta: { "github.com/copilot": { events: ["session.error", "session.info"] } },
   replyEvent: copilotReplyEvent,
 };
@@ -317,6 +329,8 @@ export const GROK_ACP_FLAVOR: AcpFlavor = {
     error instanceof RequestError && error.code === -32603 && isRecord(error.data) && error.data.code === "FS_NOT_FOUND"
       ? "confirm-missing"
       : null,
+  sessionNotFound: (error, sessionId) => (error.code === -32602 ? grokSessionNotLoaded(error, sessionId) : null),
+  staleSession: grokSessionNotLoaded,
   userQuestions: {
     method: "x.ai/ask_user_question",
     reply: (questions, answers) => {
@@ -342,7 +356,17 @@ export const GROK_ACP_FLAVOR: AcpFlavor = {
   turnStallMs: 12 * 60_000,
   openToolStallMs: 30 * 60_000,
   turnFailure: grokTurnFailure,
+  failureCause: (error) => (grokModelRefusal(error) ? "content_blocked" : null),
 };
+
+function grokSessionNotLoaded(error: unknown, sessionId: string): boolean {
+  return (
+    error instanceof RequestError &&
+    error.code === -32602 &&
+    typeof error.data === "string" &&
+    error.data.startsWith(`unknown session id: session ${sessionId} is not loaded in this process;`)
+  );
+}
 
 function grokPlanReply(answer: string | undefined): DynamicRecord {
   if (!answer) return { outcome: "abandoned", feedback: PLAN_UNANSWERED };
@@ -351,8 +375,23 @@ function grokPlanReply(answer: string | undefined): DynamicRecord {
   return { outcome: "request_changes", feedback: answer };
 }
 
-function grokTurnFailure(error: unknown, detail: string): string {
+const GROK_MODEL_REFUSAL =
+  /\bstatus 403\b[^:\n]*:\s*permission-denied:\s*((?:I['’]m sorry|I (?:can(?:no|['’])t|won['’]t) (?:help|assist))[^\n]*)/iu;
+
+function grokModelRefusal(error: unknown): string | null {
+  if (!(error instanceof RequestError)) return null;
+  const dataMessage = isRecord(error.data) && typeof error.data.message === "string" ? error.data.message : "";
+  for (const text of [error.message, dataMessage]) {
+    const refusal = GROK_MODEL_REFUSAL.exec(text)?.[1]?.trim();
+    if (refusal) return refusal;
+  }
+  return null;
+}
+
+function grokTurnFailure(error: unknown, detail: string, redact: (text: string) => string): string {
   if (!(error instanceof RequestError)) return detail;
+  const refusal = grokModelRefusal(error);
+  if (refusal) return sourceText("error.provider.grokRefused", { detail: shownFailureDetail(redact(refusal)) });
   const cause = classifyFailure(detail);
   if (cause === "network") return sourceText("error.provider.grokConnectionFailed");
   if (cause === "provider_unavailable" || cause === "timeout") return sourceText("error.provider.grokServiceFailure");
@@ -406,6 +445,8 @@ function hermesTurnFailure(error: unknown, detail: string, redact: (text: string
       : sourceText("error.provider.hermesTurnFailed");
   }
   if (hermesGatewayLost(error)) return sourceText("error.provider.hermesConnectionLost");
+  if (error instanceof RequestError && hermesModelUnresolved(error))
+    return sourceText("error.provider.hermesModelSwitchFailed");
   return hermesRefusal(error) ? sourceText("error.provider.hermesRefused") : detail;
 }
 
@@ -509,6 +550,7 @@ function hermesProviderReason(error: { data: DynamicRecord }, answer: string): s
 }
 
 function hermesFailureCause(error: unknown, answer: string): CauseCode | null {
+  if (error instanceof RequestError && hermesModelUnresolved(error)) return "not_found";
   if (!hermesAdmittedTurnFailed(error)) return null;
   const reason = error.data.failure_reason;
   const named = typeof reason === "string" ? HERMES_FAILURE_REASONS[reason] : undefined;
@@ -582,6 +624,7 @@ export const CURSOR_ACP_FLAVOR: AcpFlavor = {
   processWideModel: true,
   mcpServersLoadWithSession: true,
   enableMcpServers: enableCursorMcpServers,
+  serverToolTitle: true,
 };
 
 const KIMI_CODE_TOOL_CALL_TURN = /^\d+:/u;
@@ -754,6 +797,7 @@ const CUSTOM_ANTIGRAVITY_FLAVOR: AcpFlavor = {
   ...CUSTOM_ACP_FLAVOR,
   toolCallRunsHiddenMcpTools: true,
   promptUsage: antigravityUsageWithCachedInput,
+  elicitationQuestionInTitle: true,
 };
 
 const CUSTOM_AGENT_FLAVORS: Readonly<Partial<Record<string, AcpFlavor>>> = {
@@ -804,6 +848,7 @@ const CUSTOM_AGENT_FLAVORS: Readonly<Partial<Record<string, AcpFlavor>>> = {
     unsentTaskTurns: KIMI_TASK_TURNS,
     messagePerId: true,
   },
+  copilot: { ...CUSTOM_ACP_FLAVOR, openToolStallMs: 30 * 60_000 },
   devin: { ...CUSTOM_ACP_FLAVOR, compactsItself: true },
   "kiro-cli": { ...CUSTOM_ACP_FLAVOR, mcpToolCallLimitMs: 120_000, modelConfigId: "model" },
   opencode: { ...CUSTOM_ACP_FLAVOR, openCodeExecute: true },

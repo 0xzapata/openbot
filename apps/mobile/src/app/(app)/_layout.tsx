@@ -28,6 +28,8 @@ import { useNotificationTaps } from "@/features/push-notifications/use-notificat
 import type { QuickActionTarget } from "@/features/quick-actions/model/quick-action-items";
 import { shareOpenBot } from "@/features/quick-actions/model/share-app";
 import { setQuickActionNavigator } from "@/features/quick-actions/quick-actions-native";
+import { chatPerfProbe } from "@/features/screen-metrics/chat-perf-probe";
+import { routinesPerfProbe } from "@/features/screen-metrics/routines-perf-probe";
 import { screenOpenProbe } from "@/features/screen-metrics/screen-open-probe";
 import { requestHomeSearch } from "@/features/search/model/home-search-request";
 import { AppDrawerShell, useAppDrawer } from "@/features/servers/components/app-drawer-shell";
@@ -93,6 +95,7 @@ const WORKSPACE_PAGES = new Set([
   "workflow-editor",
   "server-usage/index",
   "server-library",
+  "server-dashboard",
   "server-marketplace/index",
   "remote-desktop/[serverId]",
   "browser/[agentId]",
@@ -189,6 +192,9 @@ function AuthenticatedStack() {
   }, []);
   const workspace = useMobileWorkspaceReader();
   useEffect(() => screenOpenProbe?.readWorkspace(workspace), [workspace]);
+  useEffect(() => chatPerfProbe?.readWorkspace(workspace), [workspace]);
+  const probeQueryScope = useQueryScope();
+  useEffect(() => routinesPerfProbe?.readWorkspace(workspace, probeQueryScope), [workspace, probeQueryScope]);
   const showsAgent = useCallback(
     (agentId: string, serverId: string | null) => {
       const current = shown.current;
@@ -496,7 +502,13 @@ function AuthenticatedStack() {
         <Stack.Screen name="section-form" listeners={refocusNameField} options={formSheet([0.85])} />
         <Stack.Screen name="library-folders" listeners={refocusNameField} options={formSheet([0.85])} />
         <Stack.Screen name="thread-rename" listeners={refocusNameField} options={formSheet([0.85])} />
-        <Stack.Screen name="new-task" options={formSheet([0.85])} />
+        <Stack.Screen
+          name="new-task"
+          options={{
+            ...formSheet(isAndroid ? [0.85] : [1]),
+            sheetInitialDetentIndex: "last",
+          }}
+        />
         <Stack.Screen name="add-server" options={formSheet([0.85])} />
         <Stack.Screen name="hosted-server" options={formSheet([0.85])} />
         <Stack.Screen name="hidden-chats" options={formSheet([0.85])} />
@@ -525,6 +537,7 @@ function AuthenticatedStack() {
         />
         <Stack.Screen name="server-usage/index" options={largeTitlePage} />
         <Stack.Screen name="server-library" options={largeTitlePage} />
+        <Stack.Screen name="server-dashboard" options={largeTitlePage} />
         <Stack.Screen name="server-marketplace/index" options={largeTitlePage} />
         <Stack.Screen name="share" options={formSheet([0.85])} />
         <Stack.Screen name="plan-limits" options={formSheet([0.85])} />

@@ -125,6 +125,18 @@ export const messages = defineMessages("server", {
   "server.local.deleteConfirmTitle": "Delete {name}?",
   "server.local.deleteConfirmDescription":
     "OpenBot stops the server and moves its agents, chats and files to the trash.",
+  "server.local.deleteDefaultDescription":
+    "OpenBot restarts. It keeps the database, chats and agent folders for 30 days, then moves them to the system Trash. Shared files, downloads and other servers stay in place.",
+  "server.local.pairingHost": "Mobile Connect uses {name}.",
+  "server.local.pairingUnavailable": "Select a server you own to pair a phone, or sign in on your phone.",
+  "server.local.deletedDefault": "Deleted local server",
+  "server.local.retention": "You can restore this server for 30 days after deletion.",
+  "server.local.restore": "Restore server",
+  "server.local.restoreDescription":
+    "OpenBot restores the local files and restarts. You may need to invite members again.",
+  "server.local.discard": "Move to Trash",
+  "server.local.discardDescription":
+    "OpenBot will move the files to the system Trash now. You will no longer be able to restore this server in OpenBot.",
   "server.local.deleting": "Deleting server…",
   "server.local.deletedTitle": "Deleted {name}",
   "server.install.title": "New server on another computer",
@@ -372,9 +384,13 @@ export const messages = defineMessages("server", {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "Show the CRM page to owners and admins, let agents read the CRM, and sync Stripe. When you turn it off, the data stays.",
-  "server.settings.experimentalEmail": "Email",
-  "server.settings.experimentalEmailDescription":
+  "server.settings.email": "Email",
+  "server.settings.emailDescription":
     "Show the Email page to all members, and check the mailboxes for new mail. When you turn it off, the accounts stay.",
+  "server.settings.emailDefault": "Default mailbox",
+  "server.settings.emailDefaultDescription":
+    "The Email page opens on this mailbox. Apps from an earlier release show only this mailbox.",
+  "server.settings.emailMailboxEmpty": "Connect a mailbox first.",
   "server.settings.agentDefaultsTitle": "Agent defaults",
   "server.settings.threadsCard": "Threads and timezone",
   "server.settings.creditsCard": "Credits",
@@ -477,6 +493,7 @@ export const messages = defineMessages("server", {
   "server.settings.signalHomePlaceSydney": "Sydney",
   "server.settings.signalHomePlaceSingapore": "Singapore",
   "server.settings.signalHomePlaceTokyo": "Tokyo",
+  "server.settings.signalHomePlaceSaoPaulo": "São Paulo",
   "server.settings.voiceModel.section": "Speech recognition",
   "server.settings.voiceModel.description":
     "Agents on this server use this model to transcribe the sound of videos that have no captions.",
@@ -767,7 +784,7 @@ export const messages = defineMessages("server", {
   "server.update.path.container":
     "On the Docker host, pull the new OpenBot image and create the container again with the same data volumes. Wait for active work to finish first. Keep the existing volumes to preserve your data.",
   "server.update.path.manual":
-    "This installation cannot replace itself. Ask the host administrator to install the compatible release from github.com/nightly-labs/openbot/releases. Keep the existing OpenBot data.",
+    "This installation cannot replace itself. Ask the host administrator to install the compatible release from github.com/openbot-hub/openbot/releases. Keep the existing OpenBot data.",
   "server.update.path.unavailable":
     "This is a development build. Use an installed OpenBot release to check for updates.",
   "server.update.check": "Check for updates",
@@ -866,6 +883,16 @@ export const messages = defineMessages("server", {
     "Natural: agents send short updates while they work, and the chat shows them. Classic: agents answer once, when they are done.",
   "server.settings.responseStyleNatural": "Natural",
   "server.settings.responseStyleClassic": "Classic",
+  "server.settings.customBehavior": "Custom behavior",
+  "server.settings.customBehaviorDescription":
+    "Tell every agent about you and how to behave. Agents use these texts in the chats of every member of this server.",
+  "server.settings.aboutUser": "About me",
+  "server.settings.aboutUserResize": "Resize About me",
+  "server.settings.aboutUserPlaceholder": "Your name, your work, and what the agents must know about you.",
+  "server.settings.sharedRules": "Rules for every agent",
+  "server.settings.sharedRulesResize": "Resize rules",
+  "server.settings.sharedRulesPlaceholder": "For example: Write in British English. Ask before you send an email.",
+  "server.settings.sharedInstructionsLoadFailed": "Could not load About me and the rules.",
   "server.settings.personalityLoadFailed": "Could not load the server personality.",
   "server.setup.pageTitle": "OpenBot server",
   "server.setup.signedInAs": "Signed in as {email}",
@@ -913,4 +940,32 @@ export const messages = defineMessages("server", {
   "server.settings.remoteChatContent": "Load remote content in chats",
   "server.settings.remoteChatContentDescription":
     "Show pictures, site icons, diagrams and pages that load content from other web sites in chats. When this is off, this content loads only after a click, so other web sites do not learn when a chat opens. This applies to everyone on this server.",
+  "server.settings.computerAccessTitle": "Your computer",
+  "server.settings.computerAccess": "Share this computer with agents",
+  "server.settings.computerAccessDescription":
+    "Agents on this server can then run commands, read and write files, open pages and take screenshots on this computer when you ask them. Only your own messages can use it, and only while OpenBot is open here.",
+  "server.settings.computerAccessMode": "Approval",
+  "server.settings.computerAccessAsk": "Ask each time",
+  "server.settings.computerAccessFull": "Full access",
+  "server.settings.computerAccessAskDescription":
+    "OpenBot asks you before each action. You can always allow an agent until you turn sharing off or quit OpenBot.",
+  "server.settings.computerAccessFullDescription":
+    "Agents do actions without a question. Use this only on a server that you trust: the people who control it can then control this computer.",
+  "server.settings.computerAccessLoadFailed": "Could not load the computer sharing setting.",
+  "server.computer.approve.title": "Agent wants to use this computer",
+  "server.computer.approve.message": "{agent} on {server} wants to do this on your computer:",
+  "server.computer.approve.run": "Run a command in {folder}:\n\n{command}",
+  "server.computer.approve.readFile": "Read the file {path}",
+  "server.computer.approve.writeFile": "Write the file {path}:\n\n{text}",
+  "server.computer.approve.appendFile": "Add text to the file {path}:\n\n{text}",
+  "server.computer.approve.listDirectory": "Show the contents of the folder {path}",
+  "server.computer.approve.open": "Open {target}",
+  "server.computer.approve.screenshot": "Take a screenshot of the main display",
+  "server.computer.approve.rename": "Rename this computer to {name}",
+  "server.computer.approve.deny": "Deny",
+  "server.computer.approve.allow": "Allow",
+  "server.computer.approve.always": "Always allow this agent",
+  "server.settings.computerName": "Computer name",
+  "server.settings.computerNameDescription":
+    "Agents use this name for this computer. All servers that you share it with see the same name. Leave it empty to use the system name.",
 });

@@ -1,12 +1,11 @@
 import { router, Stack } from "expo-router";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import AudioWaveform from "lucide-react-native/icons/audio-waveform";
-import Check from "lucide-react-native/icons/check";
 import { useState } from "react";
 import { View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { BloubAvatarThumbnail } from "@/features/agents/components/bloub-avatar";
+import { showFailureAlert } from "@/features/analytics/failure-reports";
 import { useMobileSession } from "@/features/auth/context/mobile-session-context";
 import {
   SettingsContent,
@@ -19,6 +18,7 @@ import { SheetFormField } from "@/shared/components/sheet-form-field";
 import { haptics } from "@/shared/lib/haptics";
 import { isIOS } from "@/shared/lib/platform";
 import { useText } from "@/shared/lib/text";
+import { AudioWaveform, Check } from "@/shared/ui/icons";
 import { saveShortcutAgent, useShortcutAgent } from "../model/shortcut-agent";
 import type { ShortcutTarget } from "../model/shortcut-target";
 
@@ -54,8 +54,8 @@ export function ShortcutAgentPickerScreen() {
     if (!apiUrl || !userId || !ready || saving) return;
     if (next?.serverId !== target?.serverId || next?.agentId !== target?.agentId) {
       void haptics.selection();
-      void saveShortcutAgent(apiUrl, userId, next).catch(() => {
-        void haptics.notification("error");
+      void saveShortcutAgent(apiUrl, userId, next).catch((error: unknown) => {
+        showFailureAlert(error, "settings", t("mobile.settings.saveFailed"));
       });
     }
     if (router.canGoBack()) router.back();

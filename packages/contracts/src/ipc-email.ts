@@ -9,7 +9,7 @@ export const EMAIL_LIMITS = {
   host: 253,
   username: 320,
   password: 1_024,
-  accounts: 1,
+  accounts: 10,
   aliases: 50,
   folders: 1_000,
   folderPath: 1_000,
@@ -75,6 +75,7 @@ export const EMAIL_ERROR_CODES = [
   "server",
   "keywords",
   "duplicate",
+  "limit",
   "missing",
   "too-large",
   "files-gone",
@@ -170,6 +171,7 @@ export interface EmailSyncStatus {
 
 export interface EmailOverview {
   accounts: EmailAccount[];
+  defaultAccountId?: string | null;
   folders: EmailFolder[];
   tags: EmailTag[];
   rules: EmailRule[];
@@ -338,7 +340,8 @@ export type EmailChange =
   | { kind: "tag-order"; tagIds: string[] }
   | { kind: "folder-order"; accountId: string; paths: string[] }
   | { kind: "rule-set"; accountId: string; address: string; folderPath: string | null }
-  | { kind: "domain-rule-set"; accountId: string; domain: string; folderPath: string | null };
+  | { kind: "domain-rule-set"; accountId: string; domain: string; folderPath: string | null }
+  | { kind: "default-account"; accountId: string | null };
 
 export type EmailChangeKind = EmailChange["kind"];
 
@@ -657,6 +660,56 @@ export function canSendFromEmailAddress(owner: EmailOwner, address: string): boo
   return owner.catchAll && isEmailAddress(key) && emailDomainOf(key) === emailDomainOf(owner.address);
 }
 
+function ownAddressIn(
+  owner: EmailOwner,
+  people: readonly EmailPerson[],
+  owns: (owner: EmailOwner, address: string) => boolean,
+): string | undefined {
+  const person = people.find((candidate) => owns(owner, candidate.address));
+  if (!person) return undefined;
+  const key = person.address.toLowerCase();
+  return [owner.address, ...owner.aliases].find((address) => address.toLowerCase() === key) ?? person.address;
+}
+
+function replyFromWith(
+  owner: EmailOwner,
+  messages: readonly EmailMessage[],
+  owns: (owner: EmailOwner, address: string) => boolean,
+): string | undefined {
+  for (const message of [...messages].reverse()) {
+    const people = message.outgoing ? [message.from] : [...message.to, ...message.cc];
+    const match = ownAddressIn(owner, people, owns);
+    if (match) return match;
+  }
+  return undefined;
+}
+
+export function emailReplyFrom(owner: EmailOwner, messages: readonly EmailMessage[]): string {
+  return (
+    replyFromWith(owner, messages, ownsEmailAddress) ??
+    replyFromWith(owner, messages, canSendFromEmailAddress) ??
+    owner.address
+  );
+}
+
+export function emailReplyAllAddresses(
+  owner: EmailOwner,
+  messages: readonly EmailMessage[],
+  skip: readonly string[],
+): string[] {
+  const source = [...messages].reverse().find((message) => !message.outgoing) ?? messages.at(-1);
+  if (!source) return [];
+  const seen = new Set(skip.map((address) => address.trim().toLowerCase()));
+  const addresses: string[] = [];
+  for (const person of [...source.to, ...source.cc]) {
+    const key = person.address.trim().toLowerCase();
+    if (seen.has(key) || !isEmailAddress(key) || ownsEmailAddress(owner, key)) continue;
+    seen.add(key);
+    addresses.push(person.address.trim());
+  }
+  return addresses.slice(0, EMAIL_LIMITS.recipients);
+}
+
 function isErrorCode(value: unknown): value is EmailErrorCode {
   return isOneOf(EMAIL_ERROR_CODES, value);
 }
@@ -788,6 +841,7 @@ export function isEmailOverview(value: unknown): value is EmailOverview {
   return (
     isDynamicRecord(value) &&
     isListOf(value.accounts, EMAIL_LIMITS.accounts, isEmailAccount) &&
+    isOptional(value.defaultAccountId, (entry) => isNullable(entry, isIdentifier)) &&
     isListOf(value.folders, EMAIL_LIMITS.folders * EMAIL_LIMITS.accounts, isEmailFolder) &&
     isListOf(value.tags, EMAIL_LIMITS.tags, isEmailTag) &&
     isListOf(value.rules, EMAIL_LIMITS.rules, isEmailRule) &&
@@ -909,6 +963,12 @@ const INLINE_PICTURE_SIGNATURES: ReadonlyArray<{ type: EmailInlinePictureType; o
   { type: "image/webp", offset: 8, bytes: [0x57, 0x45, 0x42, 0x50] },
   { type: "image/bmp", offset: 0, bytes: [0x42, 0x4d] },
 ];
+
+export function isEmailPdf(bytes: Uint8Array): boolean {
+  if (bytes.byteLength > EMAIL_LIMITS.fileBytes) return false;
+  const decoder = new TextDecoder();
+  return decoder.decode(bytes.subarray(0, 5)) === "%PDF-" && decoder.decode(bytes.subarray(-1024)).includes("%%EOF");
+}
 
 export function emailInlinePictureType(bytes: Uint8Array): EmailInlinePictureType | null {
   if (bytes.byteLength === 0 || bytes.byteLength > EMAIL_LIMITS.inlinePictureBytes) return null;
@@ -1066,6 +1126,7 @@ const CHANGE_KEYS: Record<EmailChangeKind, readonly string[]> = {
   "folder-order": ["accountId", "paths"],
   "rule-set": ["accountId", "address", "folderPath"],
   "domain-rule-set": ["accountId", "domain", "folderPath"],
+  "default-account": ["accountId"],
 };
 
 const CHANGE_KINDS: readonly EmailChangeKind[] = [
@@ -1086,6 +1147,7 @@ const CHANGE_KINDS: readonly EmailChangeKind[] = [
   "folder-order",
   "rule-set",
   "domain-rule-set",
+  "default-account",
 ];
 
 function isFolderName(value: unknown): value is string {
@@ -1139,6 +1201,8 @@ function isChangeBody(value: DynamicRecord, kind: EmailChangeKind): boolean {
       );
     case "domain-rule-set":
       return isIdentifier(value.accountId) && isEmailDomain(value.domain) && isNullable(value.folderPath, isFolderPath);
+    case "default-account":
+      return "accountId" in value && isNullable(value.accountId, isIdentifier);
   }
 }
 

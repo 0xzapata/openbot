@@ -104,6 +104,9 @@ export const messages = {
   "composer.placeholder.message": "مراسلة {name}",
   "composer.placeholder.messageAgent": "مراسلة الوكيل",
   "composer.placeholder.answer": "اكتب إجابتك",
+  "composer.suggestion.key": "Tab",
+  "composer.suggestion.use": "استخدام الرسالة المقترحة",
+  "composer.suggestion.description": "رسالة مقترحة: {text}. اضغط Tab لاستخدامها، أو Esc لإزالتها.",
   "composer.add.label": "إضافة إلى الطلب",
   "composer.add.files": "إرفاق ملفات",
   "composer.add.teach": "تعليم مهمة",
@@ -119,7 +122,7 @@ export const messages = {
   "composer.voice.limitReached": "توقف التسجيل عند حد 10 دقائق. ما قلته موجود في الرسالة.",
   "composer.voice.microphoneStopped": "توقف الميكروفون. ما قلته حتى تلك اللحظة موجود في الرسالة.",
   "composer.voice.languageNotice":
-    "يعرف الإملاء الصوتي 25 لغة أوروبية، مثل الإنجليزية. تحتاج اللغات الأخرى إلى نموذج أكبر ({size})، ويظهر النص بعد أن تتوقف.",
+    "يتعرّف الإملاء الصوتي على اللغة بنفسه، في 25 لغة أوروبية مثل الإنجليزية. للغة أخرى، أو عندما يظهر كلامك بلغة خاطئة، استخدم نموذجًا أكبر ({size}). يظهر النص بعد ذلك عندما تتوقف.",
   "composer.voice.languageNotice.action": "أتحدث لغة أخرى",
   "composer.send.saveQueued": "حفظ الرسالة في قائمة الانتظار",
   "composer.send.voice": "إرسال رسالة صوتية",

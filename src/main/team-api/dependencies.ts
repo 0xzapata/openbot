@@ -65,13 +65,16 @@ import type { ChannelFolders } from "../channel-folders";
 import type { ClaudeCompactWindowControl } from "../claude-compact-window-preference-store";
 import type { ClaudeUserSetupControl } from "../claude-user-setup-preference-store";
 import type { ClientBrowserHub } from "../client-browser-hub";
+import type { ClientComputerHub } from "../client-computer-hub";
 import type { ContextCompactionSizesControl } from "../context-compaction-sizes-preference-store";
 import type { CustomAgentChanges } from "../custom-agent-changes";
 import type { PeerCustomProviderChanges } from "../custom-provider-changes";
+import type { DashboardPagesService } from "../dashboard-pages-service";
 import type { DashboardService } from "../dashboard-service";
 import type { EmailOperations } from "../email/email-operations";
 import type { GitHubConnectorService } from "../github-connector-service";
 import type { WorkflowGitHubDirectory } from "../github-rest";
+import type { GoogleAppsUsageControl } from "../google-apps-allowance";
 import type { HermesImportService } from "../hermes-import-service";
 import type { HostAgentLimitSetting } from "../host-agent-limit-preference-store";
 import type { HostEventsApi } from "../host-events-api";
@@ -98,6 +101,7 @@ import type { OnePasswordConnectorService } from "../onepassword-connector-servi
 import type { PasswordManagersService } from "../password-managers/password-managers-service";
 import type { PreferenceFileFailure } from "../preference-file";
 import type { PromptCacheTtlPreferenceStore } from "../prompt-cache-ttl-preference-store";
+import type { PromptSuggestionsControl } from "../prompt-suggestions-preference-store";
 import type { ProviderAccountsHost } from "../provider-accounts-host";
 import type { ProviderCredentialStore } from "../provider-credential-store";
 import type { ProviderDetection } from "../provider-detection";
@@ -112,15 +116,18 @@ import type { RemoteWorkflowError } from "../remote-service-effects";
 import type { RequestedUpdate } from "../requested-update";
 import type { ServerAuditStore } from "../server-audit-store";
 import type { ServerPersonalityPreferenceStore } from "../server-personality-preference-store";
+import type { ServerSharedInstructionsPreferenceStore } from "../server-shared-instructions-preference-store";
 import type { ServerTimezonePreferenceStore } from "../server-timezone-preference-store";
 import type { SignInRelayHost } from "../sign-in-relay-host";
 import type { SkillLearningPreferenceStore } from "../skill-learning-preference-store";
 import type { SkillMarketplaceService } from "../skill-marketplace-service";
 import type { TeamStore } from "../team-store";
 import type { VaultService } from "../vault-service";
+import type { VoiceAudioControl } from "../voice-audio-preference-store";
 import type { VoiceOperationError } from "../voice-model-service";
 import type { WorkflowFileExporter } from "../workflow-file-export";
 import type { WorkflowFoldersService } from "../workflow-folders-service";
+import type { TeamApiGeminiLiveVoice } from "./route-gemini-live-voice";
 
 type TeamApiAgentMethods = Pick<
   AgentService,
@@ -131,6 +138,8 @@ type TeamApiAgentMethods = Pick<
   | "getUsage"
   | "getAnalytics"
   | "getHostAnalytics"
+  | "getMemberMessageStats"
+  | "getServerRecap"
   | "listModels"
   | "listAgents"
   | "sidebarChatIds"
@@ -174,6 +183,7 @@ type TeamApiAgentMethods = Pick<
   | "resolveAvatar"
   | "readConversation"
   | "readConversationFor"
+  | "readConversationMetadataFor"
   | "readConversationPageFor"
   | "searchConversationMessages"
   | "searchConversationFiles"
@@ -334,6 +344,10 @@ export type TeamApiLibraryFolders = Pick<
   "snapshot" | "change" | "removeAgent" | "removeFiles" | "workflowFiles"
 >;
 export type TeamApiDashboard = Pick<DashboardService, "snapshot" | "cardCount" | "change" | "removeAgent">;
+export type TeamApiDashboardPages = Pick<
+  DashboardPagesService,
+  "list" | "read" | "change" | "removeAgent" | "canPublish"
+>;
 export type TeamApiWorkflowFolders = Pick<WorkflowFoldersService, "read" | "change">;
 export type TeamApiMachine = Pick<
   MachineAlertMonitor,
@@ -389,6 +403,11 @@ export interface TeamApiSidebarPins {
   ): Effect.Effect<SidebarPinsSnapshot, PreferenceFileFailure>;
   subscribe(listener: (memberId: string) => void): () => void;
 }
+
+export type TeamApiWorkflowBuilder = Pick<
+  AgentService,
+  "openWorkflowBuilder" | "sendWorkflowBuilder" | "setWorkflowBuilderRuntime"
+>;
 
 export type TeamApiAgentTasks = Pick<
   AgentService,
@@ -546,6 +565,7 @@ export interface TeamApiAdmin {
   turnLimits?: Pick<HostTurnLimitsPreferenceStore, "get" | "set">;
   agentLimit?: Pick<HostAgentLimitSetting, "get" | "set">;
   personality?: Pick<ServerPersonalityPreferenceStore, "get" | "set">;
+  sharedInstructions?: Pick<ServerSharedInstructionsPreferenceStore, "get" | "set">;
   hostKey?: { rotate(): Effect.Effect<{ publicKey: string }, RemoteWorkflowError> };
   localServers?: {
     list(): Effect.Effect<TeamApiLocalServerList, RemoteWorkflowError>;
@@ -560,7 +580,10 @@ export interface TeamApiAdmin {
   promptCacheTtl?: Pick<PromptCacheTtlPreferenceStore, "get" | "set">;
   claudeUserSetup?: ClaudeUserSetupControl;
   cacheExpiryCompaction?: CacheExpiryCompactionControl;
+  promptSuggestions?: PromptSuggestionsControl;
+  voiceAudio?: Pick<VoiceAudioControl, "read" | "set">;
   mediaApprovalCredits?: MediaApprovalCreditsControl;
+  googleAppsUsage?: GoogleAppsUsageControl;
   creditAsks?: Pick<CreditAsksControl, "setMuted" | "mutedFor">;
   claudeCompactWindow?: ClaudeCompactWindowControl;
   contextCompactionSizes?: Pick<ContextCompactionSizesControl, "get" | "set">;
@@ -715,7 +738,7 @@ export type TeamApiNearWallet = Pick<
   | "receiveSignature"
 >;
 
-export type TeamApiLiveVoice = Pick<AgentService, "startLiveVoice" | "stopLiveVoice"> & {
+export type TeamApiLiveVoice = Pick<AgentService, "prepareVoiceAgent" | "startLiveVoice" | "stopLiveVoice"> & {
   subscribe(listener: (event: VoiceLiveEvent, memberId: string | null) => void): () => void;
 };
 
@@ -726,6 +749,16 @@ export interface TeamApiVoiceTranscription {
 export type TeamApiClientBrowser = Pick<
   ClientBrowserHub,
   "setPresence" | "resolve" | "sessionEnded" | "connectionLost" | "connectionBack" | "subscribe" | "shares"
+>;
+
+export type TeamApiClientComputer = Pick<
+  ClientComputerHub,
+  "setPresence" | "resolve" | "sessionEnded" | "connectionLost" | "connectionBack" | "subscribe" | "shares"
+>;
+
+export type TeamApiClientSessionHub = Pick<
+  TeamApiClientBrowser & TeamApiClientComputer,
+  "sessionEnded" | "connectionLost" | "connectionBack" | "shares"
 >;
 
 export interface TeamApiWatchRelay {
@@ -760,18 +793,22 @@ export interface TeamApiOptions {
   storage?: TeamApiStorage;
   libraryFolders?: TeamApiLibraryFolders;
   dashboard?: TeamApiDashboard;
+  dashboardPages?: TeamApiDashboardPages;
   workflowFolders?: TeamApiWorkflowFolders;
   machine?: TeamApiMachine;
   backgroundProcesses?: TeamApiBackgroundProcesses;
   liveVoice?: TeamApiLiveVoice;
+  geminiLive?: TeamApiGeminiLiveVoice;
   voiceTranscription?: TeamApiVoiceTranscription;
   clientBrowser?: TeamApiClientBrowser;
+  clientComputer?: TeamApiClientComputer;
   hostedSites?: TeamApiHostedSites;
   agentImport?: TeamApiAgentImport;
   hermesImport?: TeamApiHermesImport;
   instanceTransfer?: TeamApiInstanceTransfer;
   routineFlows?: TeamApiRoutineFlows;
   workflows?: TeamApiWorkflows;
+  workflowBuilder?: TeamApiWorkflowBuilder;
   crm?: TeamApiCrm;
   email?: TeamApiEmail;
   hiddenAgents?: TeamApiHiddenAgents;
@@ -797,6 +834,7 @@ export interface TeamApiOptions {
   browserView?: TeamApiBrowserView | undefined;
   remoteScreen?: TeamApiRemoteScreen | undefined;
   remoteControlAccess?: (() => RemoteControlAccess) | undefined;
+  localReaderId?: (() => string) | undefined;
   redeemCentralTicket?: (
     ticket: string,
     serverId: string,

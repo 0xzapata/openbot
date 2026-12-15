@@ -18,14 +18,9 @@ export const messages = {
   "mobile.auth.scanner.keepCentered": "Trzymaj kod QR na środku ramki.",
   "mobile.auth.scanner.connectFallback": "Nie udało się połączyć tego telefonu.",
   "mobile.auth.scanner.cameraFailed": "Nie udało się uruchomić aparatu. Spróbuj ponownie.",
-  "mobile.auth.camera.title": "Wymagany dostęp do aparatu",
   "mobile.auth.camera.pairingReason":
     "OpenBot używa aparatu tylko do zeskanowania jednorazowego kodu QR z aplikacji na komputer.",
   "mobile.auth.camera.invitationReason": "OpenBot używa aparatu tylko do zeskanowania kodu QR zaproszenia.",
-  "mobile.auth.camera.blocked":
-    "Dostęp do aparatu jest zablokowany. Włącz go dla OpenBot w ustawieniach urządzenia, a potem wróć tutaj, aby zeskanować kod.",
-  "mobile.auth.camera.allow": "Zezwól na dostęp do aparatu",
-  "mobile.auth.camera.openSettings": "Otwórz ustawienia",
   "mobile.auth.signIn.title": "Twoi agenci, wszędzie.",
   "mobile.auth.signIn.subtitle": "Połącz się z OpenBot na swoim komputerze.",
   "mobile.auth.signIn.helpTitle": "Gdzie jest kod QR?",
@@ -63,6 +58,9 @@ export const messages = {
   "mobile.auth.email.companyWaiting": "Czekam na logowanie firmowe…",
   "mobile.auth.email.developmentCode": "Kod deweloperski: {code}",
   "mobile.auth.email.error.invalidEmail": "Wpisz prawidłowy adres e-mail.",
+  "mobile.auth.email.suggestion": "Czy chodziło Ci o {email}?",
+  "mobile.auth.email.error.undeliverable":
+    "E-mail na ten adres został odrzucony. Sprawdź adres lub użyj innego adresu e-mail.",
   "mobile.auth.email.error.wait": "Poczekaj, zanim poprosisz o kolejny kod.",
   "mobile.auth.email.error.deliveryUnconfirmed":
     "OpenBot nie mógł potwierdzić wysłania kodu. Sprawdź dostarczenie, zanim wyślesz kolejny kod.",

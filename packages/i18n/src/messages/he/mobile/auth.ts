@@ -18,13 +18,8 @@ export const messages = {
   "mobile.auth.scanner.keepCentered": "יש להחזיק את קוד ה-QR במרכז המסגרת.",
   "mobile.auth.scanner.connectFallback": "OpenBot לא הצליח לחבר את הטלפון הזה.",
   "mobile.auth.scanner.cameraFailed": "לא ניתן להפעיל את המצלמה. יש לנסות שוב.",
-  "mobile.auth.camera.title": "נדרשת גישה למצלמה",
   "mobile.auth.camera.pairingReason": "OpenBot משתמש במצלמה רק כדי לסרוק את קוד ה-QR החד-פעמי שמוצג באפליקציית המחשב.",
   "mobile.auth.camera.invitationReason": "OpenBot משתמש במצלמה רק כדי לסרוק את קוד ה-QR של ההזמנה.",
-  "mobile.auth.camera.blocked":
-    "הגישה למצלמה חסומה. יש להפעיל אותה עבור OpenBot בהגדרות המכשיר ולחזור לכאן כדי לסרוק את הקוד.",
-  "mobile.auth.camera.allow": "אישור גישה למצלמה",
-  "mobile.auth.camera.openSettings": "פתיחת ההגדרות",
   "mobile.auth.signIn.title": "הסוכנים שלך, בכל מקום.",
   "mobile.auth.signIn.subtitle": "התחברות ל-OpenBot במחשב שלך.",
   "mobile.auth.signIn.helpTitle": "איפה קוד ה-QR?",
@@ -62,6 +57,8 @@ export const messages = {
   "mobile.auth.email.companyWaiting": "ממתין להתחברות דרך החברה…",
   "mobile.auth.email.developmentCode": "קוד פיתוח: {code}",
   "mobile.auth.email.error.invalidEmail": "יש להזין כתובת אימייל תקינה.",
+  "mobile.auth.email.suggestion": "האם התכוונת ל-{email}?",
+  "mobile.auth.email.error.undeliverable": "דואר לכתובת הזו הוחזר. בדוק את הכתובת או השתמש בכתובת דוא״ל אחרת.",
   "mobile.auth.email.error.wait": "יש להמתין לפני בקשת קוד נוסף.",
   "mobile.auth.email.error.deliveryUnconfirmed":
     "OpenBot לא הצליח לאשר שהקוד נשלח. יש לבדוק את המשלוח לפני שליחת קוד נוסף.",

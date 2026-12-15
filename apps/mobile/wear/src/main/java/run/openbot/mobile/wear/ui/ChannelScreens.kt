@@ -53,9 +53,9 @@ fun ChannelPage(channel: WatchChannel, nav: NavHostController) {
         }
       },
     ) { spec ->
-      if (state.showsConnectionNote) item { ConnectionNote() }
-      item { ChannelAvatar(channel, 44.dp) }
-      item {
+      if (state.showsConnectionNote) roundItem(spec) { ConnectionNote() }
+      roundItem(spec) { ChannelAvatar(channel, 44.dp) }
+      roundItem(spec) {
         Text(
           channel.name,
           style = MaterialTheme.typography.titleMedium,
@@ -64,11 +64,12 @@ fun ChannelPage(channel: WatchChannel, nav: NavHostController) {
           textAlign = TextAlign.Center,
         )
       }
-      item { ChannelStateCapsule(channel) }
+      roundItem(spec) { ChannelStateCapsule(channel) }
       val message = channel.message
       if (message != null) {
         item(key = "message") {
-          TextCard(
+          PreviewCard(
+            spec,
             message,
             lines = 3,
             onOpen = { nav.go(RouteKind.ChannelDetail, channel.key) },
@@ -79,7 +80,7 @@ fun ChannelPage(channel: WatchChannel, nav: NavHostController) {
           ActionButton(spec, text(TextKey.LISTEN), R.drawable.ui_volume_up, { nav.go(RouteKind.ChannelListen, channel.key) })
         }
       } else {
-        item { Note(text(TextKey.REPLY_NONE)) }
+        roundItem(spec) { Note(text(TextKey.REPLY_NONE)) }
       }
     }
   }
@@ -89,12 +90,13 @@ fun ChannelPage(channel: WatchChannel, nav: NavHostController) {
 fun ChannelDetailScreen(channel: WatchChannel) {
   val store = LocalStore.current
   LaunchedEffect(channel.unread ?: 0) { store.markRead(channel) }
+  val lines = rememberTextLines()
   ColorBackdrop(channel.color) {
-    WatchScreen {
-      item { DetailTitle(channel.name) }
-      item { ChannelAvatar(channel, 36.dp) }
-      item { ChannelStateCapsule(channel) }
-      channel.message?.let { message -> item { TextCard(message, lines = null) } }
+    WatchScreen { spec ->
+      roundItem(spec) { DetailTitle(channel.name) }
+      roundItem(spec) { ChannelAvatar(channel, 36.dp) }
+      roundItem(spec) { ChannelStateCapsule(channel) }
+      channel.message?.let { message -> longText(spec, lines, "message", message) }
     }
   }
 }

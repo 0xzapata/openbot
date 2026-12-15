@@ -2,15 +2,12 @@ import type { AttachmentSummary } from "@openbot/contracts/ipc";
 import { useVideoPlayer, type VideoPlayer } from "expo-video";
 import { Button, Spinner, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import Pause from "lucide-react-native/icons/pause";
-import Play from "lucide-react-native/icons/play";
-import RotateCw from "lucide-react-native/icons/rotate-cw";
-import Share from "lucide-react-native/icons/share";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { haptics } from "@/shared/lib/haptics";
 import { useText } from "@/shared/lib/text";
+import { Pause, Play, RotateCw, Share } from "@/shared/ui/icons";
 import { MAX_FRAME_WIDTH } from "../model/attachment-frame";
 import { useAudioWaveform, WAVEFORM_BARS } from "../model/audio-waveforms";
 import { playbackTime } from "../model/playback-time";
@@ -241,6 +238,7 @@ function AudioCard({
             <Typography.Paragraph
               type="body-sm"
               numberOfLines={1}
+              ellipsizeMode="middle"
               className="min-w-0 flex-1 font-semibold text-foreground"
             >
               {attachment.name}

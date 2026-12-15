@@ -1,3 +1,5 @@
+@import "./provider-setup.css";
+
 .account-login-screen,
 .initial-setup-screen {
   position: absolute;
@@ -85,6 +87,14 @@
   font-size: var(--openbot-text-sm);
   line-height: 17px;
   text-align: start;
+}
+
+.account-login-suggestion {
+  align-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .account-login > .account-login-error {
@@ -1203,7 +1213,8 @@
   outline-offset: -2px;
 }
 
-.provider-more-row .provider-picker-custom-mark {
+.provider-more-row .provider-picker-custom-mark,
+.integration-logo-tile > .provider-picker-custom-mark {
   grid-column: auto;
 }
 
@@ -1618,6 +1629,6 @@ body,
   color: var(--openbot-warning);
 }
 
-.account-login-code-action-change > svg[class~="lucide-arrow-left"]:dir(rtl) {
+.account-login-code-action-change > svg[class~="openbot-icon-arrow-left"]:dir(rtl) {
   transform: scaleX(-1);
 }

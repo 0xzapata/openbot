@@ -17,14 +17,9 @@ export const messages = defineMessages("mobile.auth", {
   "mobile.auth.scanner.keepCentered": "Keep the QR code centered inside the frame.",
   "mobile.auth.scanner.connectFallback": "OpenBot could not connect this phone.",
   "mobile.auth.scanner.cameraFailed": "Could not start the camera. Try again.",
-  "mobile.auth.camera.title": "Camera access required",
   "mobile.auth.camera.pairingReason":
     "OpenBot uses the camera only to scan the one-time QR code shown in the desktop app.",
   "mobile.auth.camera.invitationReason": "OpenBot uses the camera only to scan the invitation QR code.",
-  "mobile.auth.camera.blocked":
-    "Camera access is blocked. Enable it for OpenBot in device settings, then return here to scan the code.",
-  "mobile.auth.camera.allow": "Allow camera access",
-  "mobile.auth.camera.openSettings": "Open settings",
   "mobile.auth.signIn.title": "Your agents, anywhere.",
   "mobile.auth.signIn.subtitle": "Connect to OpenBot on your computer.",
   "mobile.auth.signIn.helpTitle": "Where is the QR code?",
@@ -63,6 +58,8 @@ export const messages = defineMessages("mobile.auth", {
   "mobile.auth.email.companyWaiting": "Waiting for your company sign-in…",
   "mobile.auth.email.developmentCode": "Development code: {code}",
   "mobile.auth.email.error.invalidEmail": "Enter a valid email address.",
+  "mobile.auth.email.suggestion": "Did you mean {email}?",
+  "mobile.auth.email.error.undeliverable": "Email to this address bounced. Check the address or use another email.",
   "mobile.auth.email.error.inviteCode": "Enter an invite link or an 8-character invite code.",
   "mobile.auth.email.error.wait": "Wait before you request another code.",
   "mobile.auth.email.error.deliveryUnconfirmed":

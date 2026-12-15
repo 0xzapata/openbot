@@ -1,6 +1,7 @@
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import type { AnchoredEndSpaceConfig } from "@legendapp/list/react-native";
 import { avatarHeadColor } from "@openbot/brand/bloub-avatar";
+import type { AgentProviderId } from "@openbot/contracts/agent-providers";
 import { expandAttachmentReferences } from "@openbot/contracts/attachment-references";
 import { expandChatTagReferences } from "@openbot/contracts/chat-tag-references";
 import {
@@ -13,10 +14,6 @@ import {
 import { markdownInlinePlainText, markdownPlainText } from "@openbot/contracts/markdown-preview-text";
 import { router, useIsFocused } from "expo-router";
 import { Button, Spinner, Typography } from "heroui-native";
-import CircleX from "lucide-react-native/icons/circle-x";
-import CornerUpRight from "lucide-react-native/icons/corner-up-right";
-import GitFork from "lucide-react-native/icons/git-fork";
-import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 import {
   type ComponentProps,
   createContext,
@@ -60,12 +57,14 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable, useUniwind } from "uniwind";
 import { BloubAvatarThumbnail } from "@/features/agents/components/bloub-avatar";
+import { ChatActivityGroup } from "@/features/chat/components/chat-activity-group";
 import { ChatActivityRow, type ChatActivitySpec } from "@/features/chat/components/chat-activity-row";
 import { ChatAppSuggestion, ChatMcpSignIn } from "@/features/chat/components/chat-app-suggestion";
 import { type ApprovalDecision, ChatApprovalCard } from "@/features/chat/components/chat-approval-card";
 import {
   type ChatEventActions,
   ChatEventActionsContext,
+  CompactionRow,
   NoticeRow,
   SiteEventRow,
   SkillEventRow,
@@ -115,6 +114,7 @@ import {
   mixColor,
   PLAIN_BUBBLE_SHARE,
   tintedMessageColor,
+  useCustomMessageColor,
   useMessageColor,
 } from "@/features/settings/model/message-color";
 import { useRoutineCollapsePreference } from "@/features/settings/model/routine-collapse";
@@ -125,11 +125,14 @@ import { agentActivityMood, type MobileAgentActivity } from "@/features/workspac
 import type { PendingApproval } from "@/features/workspace/model/pending-approvals";
 import { useColumnWidth } from "@/shared/components/adaptive-split";
 import { MenuView } from "@/shared/components/menu-view";
+import { LoadFailedView, RetryLine } from "@/shared/components/states/state-views";
 import { haptics } from "@/shared/lib/haptics";
 import { useMotionPreference, useReducedMotion } from "@/shared/lib/motion";
 import { useText } from "@/shared/lib/text";
 import { END_X, lineDirectionStyle, MIRROR_IN_RTL } from "@/shared/lib/text-direction";
+import { CirclePause, CircleX, CornerUpRight, GitFork, MessageCircleX } from "@/shared/ui/icons";
 import { type BubbleTone, bubbleTone } from "../model/bubble-tone";
+import { preloadChatMarkdown } from "../model/chat-markdown-parser";
 import { mentionDraft } from "../model/chat-mentions";
 import type { ChatTarget } from "../model/chat-target";
 import {
@@ -144,6 +147,7 @@ import { messageTime } from "../model/message-time";
 import { isOutboxRowId } from "../model/outbox";
 import { isStreamingReply } from "../model/reply-reveal";
 import { uploadProgressAt } from "../model/upload-progress";
+import { ChatAgentNotice } from "./chat-agent-notice";
 import { type AttachmentTint, ChatAttachmentView } from "./chat-attachment";
 import { useChatBackdropBase } from "./chat-backdrop-layer";
 import { ChatSolidSurfaceProvider } from "./chat-bubble-fill";
@@ -164,9 +168,11 @@ import {
   MESSAGE_TIME_WIDTH,
 } from "./chat-swipe-gesture";
 import { ChatTagActionsContext, useTaggedTabOpener } from "./chat-tag-actions";
+import { CHAT_TEXT_STYLES } from "./chat-text-styles";
 import { ChatVideoGeneration } from "./chat-video-generation";
 import { HistoryShownContext } from "./use-history-shown";
 import { KeptOpenContext } from "./use-kept-open";
+import { PreviewListContext } from "./use-list-settled";
 import { useReplyHaptics } from "./use-reply-haptics";
 
 const TAP_SLOP = 10;
@@ -176,13 +182,26 @@ const HANDLE_MARGIN = 24;
 type ThinkingRow = Extract<ChatMessage, { kind: "thinking" }>;
 type MessageRowMessage = Exclude<ChatMessage, ThinkingRow> | ChatMarkerGroup;
 type VisibleMessage = MessageRowMessage | ThinkingRow;
-const NO_ROWS: VisibleMessage[] = [];
-const OPENING_ROWS = 6;
-const OPENING_ROWS_TO_USER = 12;
 const ROW_STYLE = { paddingBottom: CHAT_ROW_GAP };
 const LIST_PADDING = 16;
 const ANCHOR_SHOWN_SHARE = 0.25;
 const USER_BUBBLE_WIDTH = 0.92;
+const AGENT_CHART_WIDTH = 0.92;
+const ACTIVITY_LINE_CHARACTERS = 400;
+
+function activityLine(text: string): string {
+  const characters = Array.from(
+    text
+      .slice(0, ACTIVITY_LINE_CHARACTERS * 4)
+      .replace(/\s+/gu, " ")
+      .trim(),
+  );
+  const cut = characters.length > ACTIVITY_LINE_CHARACTERS || text.length > ACTIVITY_LINE_CHARACTERS * 4;
+  if (!cut) return characters.join("");
+  const kept = characters.slice(0, ACTIVITY_LINE_CHARACTERS);
+  if (/^[\uD800-\uDBFF]$/u.test(kept.at(-1) ?? "")) kept.pop();
+  return `${kept.join("").trimEnd()}…`;
+}
 
 function rowKey(message: VisibleMessage): string {
   return message.id;
@@ -193,9 +212,80 @@ function rowType(message: VisibleMessage, routineGroups: RoutineGroupsState): st
   return message.kind;
 }
 const ESTIMATED_ROW_SIZE = 150;
+
+function estimatedRowSize(rows: VisibleMessage[], width: number, height: number) {
+  const recent = rows.slice(-8);
+  const { fontSize, lineHeight } = CHAT_TEXT_STYLES.body;
+  const charactersPerLine = Math.max(1, Math.floor((width - 2 * LIST_PADDING - 32) / (fontSize / 2)));
+  let total = 0;
+  for (const row of recent) {
+    total +=
+      row.kind === "message"
+        ? Math.min(height * 2, CHAT_ROW_GAP + 24 + lineHeight * Math.ceil(row.body.length / charactersPerLine))
+        : ESTIMATED_ROW_SIZE;
+  }
+  return recent.length
+    ? Math.max(ESTIMATED_ROW_SIZE, Math.min(height / 2, Math.round(total / recent.length)))
+    : ESTIMATED_ROW_SIZE;
+}
+
 const DRAW_SCREENS = 1;
+const PRELOAD_ROWS = 16;
+const PRELOAD_CHARACTERS = 6000;
+
+function useNearbyMarkdown(
+  rows: VisibleMessage[],
+  listRows: VisibleMessage[],
+  enabled: boolean,
+  listRef: ChatMotion["listRef"],
+) {
+  const latestRows = useLatest(rows);
+  useEffect(() => {
+    if (!enabled) return;
+    const list = listRef.current;
+    if (!list) return;
+    let idle: number | undefined;
+    const prepare = () => {
+      if (idle !== undefined) cancelIdleCallback(idle);
+      const { start, end } = list.getState();
+      let step = 0;
+      const next = () => {
+        while (step < PRELOAD_ROWS * 2) {
+          const distance = Math.floor(step / 2) + 1;
+          const index = step % 2 === 0 ? start - distance : end + distance;
+          const row = latestRows.current[index];
+          step += 1;
+          if (
+            row?.kind !== "message" ||
+            row.id !== listRows[index]?.id ||
+            row.status !== "completed" ||
+            row.body.length > PRELOAD_CHARACTERS
+          )
+            continue;
+          if (!preloadChatMarkdown(row.body)) continue;
+          idle = requestIdleCallback(next);
+          return;
+        }
+        idle = undefined;
+      };
+      idle = requestIdleCallback(next);
+    };
+    if (Math.abs(list.getState().scrollVelocity) < ADAPTIVE_RENDER.enterVelocity) prepare();
+    const stop = list.getState().listen("adaptiveRender", (mode) => {
+      if (mode === "light") {
+        if (idle !== undefined) cancelIdleCallback(idle);
+        idle = undefined;
+      } else prepare();
+    });
+    return () => {
+      stop();
+      if (idle !== undefined) cancelIdleCallback(idle);
+    };
+  }, [latestRows, listRows, enabled, listRef]);
+}
+
+const OPENING_DRAW_SCREENS = 0.1;
 const ADAPTIVE_RENDER = { enterVelocity: 1.5, exitVelocity: 0.5 };
-const KEEP_VISIBLE_POSITION = { data: true, size: true };
 const FOLLOW_END = { animated: false, on: { dataChange: true, itemLayout: true, footerLayout: true, layout: true } };
 
 const USER_MESSAGE_ENTRANCE = FadeInDown.duration(240)
@@ -247,7 +337,6 @@ interface ChatMessageListProps {
   swipeGesture?: ChatSwipeGesture;
   pullShift?: SharedValue<number>;
   pullGesture?: PanGesture;
-  rowsShown: boolean;
   accessibilityHidden?: boolean;
   activity?: MobileAgentActivity;
   activities?: MobileAgentActivity[];
@@ -267,6 +356,7 @@ interface ChatMessageListProps {
   onKeepWorking?: () => void;
   questionForm?: QuestionPromptController;
   onSelectQuestion?: (messageId: string) => void;
+  selectableQuestionIds?: ReadonlySet<string>;
   activityAccessory?: ReactNode;
   approvals?: readonly PendingApproval[];
   browserRequests?: readonly BrowserTakeoverRequest[];
@@ -351,6 +441,7 @@ interface MessageRowShared {
   sendChannels: readonly { id: string; name: string }[];
   canSelectText: boolean;
   canSelectQuestion: boolean;
+  selectableQuestionIds: ReadonlySet<string> | undefined;
   listWidth: number;
   fileAgentId: string | undefined;
   turnAttachments: (turnId: string, speakerId: string | undefined) => AttachmentSummary[];
@@ -684,7 +775,11 @@ const MessageRow = memo(function MessageRow({
   const fileAgentId = message.kind !== "message" ? undefined : message.speaker ? speaker?.id : shared.fileAgentId;
   const fileBody = message.kind === "message" ? message.body : "";
   const finishedBody = message.kind !== "message" || !isStreamingReply(message);
-  const tableOutside = useMemo(() => chatMarkdownHasTable(fileBody, finishedBody), [fileBody, finishedBody]);
+  const looseTables = message.kind === "message";
+  const tableOutside = useMemo(
+    () => chatMarkdownHasTable(fileBody, finishedBody, looseTables),
+    [fileBody, finishedBody, looseTables],
+  );
   const openFile = shared.openFile;
   const turnAttachments = shared.turnAttachments;
   const chatAttachments = shared.chatAttachments;
@@ -692,8 +787,11 @@ const MessageRow = memo(function MessageRow({
   const fileAttachments = agentMessage?.attachments;
   const fileTurnId = agentMessage?.turnId;
   const fileSpeakerId = agentMessage?.speaker?.id;
+  const bodyDirectory = useMemo(() => messageFileDirectory(fileBody), [fileBody]);
+  const directoryPath = bodyDirectory?.path;
+  const directoryKind = bodyDirectory?.kind;
   const openMessageFile = useMemo<OpenMessageFile>(() => {
-    const directory = messageFileDirectory(fileBody);
+    const directory = directoryPath && directoryKind ? { path: directoryPath, kind: directoryKind } : null;
     const turnAttachmentNamed = (name: string) =>
       fileTurnId ? onlyAttachmentNamed(turnAttachments(fileTurnId, fileSpeakerId), name) : undefined;
     const attachmentOf = (file: MessageFileTarget) => {
@@ -721,7 +819,17 @@ const MessageRow = memo(function MessageRow({
           );
       },
     };
-  }, [fileBody, fileAgentId, fileAttachments, fileTurnId, fileSpeakerId, turnAttachments, chatAttachments, openFile]);
+  }, [
+    directoryPath,
+    directoryKind,
+    fileAgentId,
+    fileAttachments,
+    fileTurnId,
+    fileSpeakerId,
+    turnAttachments,
+    chatAttachments,
+    openFile,
+  ]);
   const memberColor =
     message.kind === "message" && message.sender ? avatarHeadColor(message.sender.id, null) : undefined;
   const tone =
@@ -757,6 +865,7 @@ const MessageRow = memo(function MessageRow({
     animationEnabled: animate,
     align: message.kind === "message" && message.author === "user" ? ("end" as const) : ("start" as const),
     literalWordStars: message.kind === "message" && message.author === "user",
+    looseTables,
     remoteContent: shared.remoteContent,
   };
   const bubbleFor = useCallback(
@@ -834,6 +943,10 @@ const MessageRow = memo(function MessageRow({
       <SiteEventRow key={message.id} message={message} />
     ) : message.kind === "notice" ? (
       <NoticeRow key={message.id} message={message} />
+    ) : message.kind === "compaction" ? (
+      <CompactionRow key={message.id} message={message} />
+    ) : message.kind === "activity-group" ? (
+      <ChatActivityGroup key={message.id} group={message} agents={agents} agentsById={agentsById} />
     ) : message.kind === "exchange-group" ? (
       <ChatExchangeGroup key={message.id} group={message} agents={agents} agentsById={agentsById} />
     ) : message.kind === "exchange" || message.kind === "channel-routing" ? (
@@ -852,7 +965,11 @@ const MessageRow = memo(function MessageRow({
         uiBlock={message.uiBlock}
         controller={questionForm}
         canSend={canAnswer}
-        onActivate={shared.canSelectQuestion ? () => actions.selectQuestion(message.id) : undefined}
+        onActivate={
+          shared.canSelectQuestion && (shared.selectableQuestionIds?.has(message.id) ?? true)
+            ? () => actions.selectQuestion(message.id)
+            : undefined
+        }
       />
     ) : (
       <Animated.View
@@ -950,6 +1067,11 @@ const MessageRow = memo(function MessageRow({
                 renderText={bubbleFor}
                 renderTable={message.kind === "message" && message.author === "user" ? sentTable : undefined}
                 tableFrame={tone ? tableOnColor : undefined}
+                chartWidth={
+                  message.kind === "message" && message.author === "user"
+                    ? undefined
+                    : shared.listWidth * AGENT_CHART_WIDTH
+                }
               />
             </ChatFileActionsContext>
           ) : (
@@ -1056,6 +1178,9 @@ const MessageRow = memo(function MessageRow({
           serverId={shared.serverId}
           agentId={shared.fileAgentId}
         />
+      ) : null}
+      {message.author === "agent" && replyStopped(message.status) ? (
+        <ReplyStoppedNotice onKeepWorking={canAnswer ? shared.keepWorking : undefined} />
       ) : null}
       {outbox ? <ChatOutboxStatus status={outbox} /> : null}
       {messageActions.open && shared.screenReaderEnabled ? (
@@ -1419,18 +1544,20 @@ const LIST_HEADER = <ChatListHeader />;
 const LIST_FOOTER = <ChatListFooter />;
 const LIST_STYLE = { flex: 1 } as const;
 
-function openingRows(rows: VisibleMessage[]): VisibleMessage[] {
-  const start = Math.max(0, rows.length - OPENING_ROWS);
-  const user = rows.findLastIndex((message) => message.kind === "message" && message.author === "user");
-  const from = user >= 0 && user >= rows.length - OPENING_ROWS_TO_USER ? Math.min(start, user) : start;
-  return from === 0 ? rows : rows.slice(from);
-}
-
 function messageCopyText(message: ChatBubbleMessage): string {
   const attachmentNames = new Map((message.attachments ?? []).map((attachment) => [attachment.id, attachment.name]));
   return expandAttachmentReferences(expandChatTagReferences(message.body), (reference) =>
     attachmentNames.get(reference.attachmentId),
   ).trim();
+}
+
+function replyStopped(status: ChatBubbleMessage["status"]): boolean {
+  return status === "failed" || status === "interrupted";
+}
+
+function offersKeepWorking(message: ChatMessage): boolean {
+  if (message.kind === "plan-stopped") return true;
+  return message.kind === "message" && message.author === "agent" && replyStopped(message.status);
 }
 
 function TurnFailure({
@@ -1447,31 +1574,22 @@ function TurnFailure({
   agentId: string | undefined;
 }) {
   const { t, errorMessage } = useText();
-  const [danger] = useCSSVariable(["--openbot-danger-text"]);
   const text = errorMessage(reason, t("mobile.chat.failure.fallback"));
-  const failure = (
-    <View
-      accessible
-      accessibilityRole="alert"
+  const notice = (
+    <ChatAgentNotice
+      icon={CircleX}
+      tone="danger"
+      text={text}
       accessibilityLabel={`${t("mobile.chat.failure.title")}. ${text}`}
-      className="flex-row items-start gap-1.5 self-end px-1"
-    >
-      <CircleX size={14} color={String(danger)} style={{ marginTop: 2 }} />
-      <Typography.Paragraph type="body-xs" numberOfLines={6} className="shrink text-danger-text">
-        {text}
-      </Typography.Paragraph>
-    </View>
+      alert
+      action={link ? { label: t("mobile.chat.failure.verifyAccount"), onPress: () => openMessageLink(link) } : null}
+    />
   );
-  if (!link && !retry) return failure;
+  if (!retry || !agentId) return notice;
   return (
     <View className="items-end gap-2 self-end">
-      {failure}
-      {retry && agentId ? <TurnRetryActions offer={retry} serverId={serverId} agentId={agentId} /> : null}
-      {link ? (
-        <Button size="sm" variant="tertiary" className="rounded-full" onPress={() => openMessageLink(link)}>
-          <Button.Label className="font-sans font-semibold">{t("mobile.chat.failure.verifyAccount")}</Button.Label>
-        </Button>
-      ) : null}
+      {notice}
+      <TurnRetryActions offer={retry} serverId={serverId} agentId={agentId} />
     </View>
   );
 }
@@ -1546,39 +1664,30 @@ function TurnRetryActions({ offer, serverId, agentId }: { offer: TurnRetryOffer;
 function PlanStoppedNotice({ text, onKeepWorking }: { text: string; onKeepWorking: (() => void) | undefined }) {
   const { t, sourceText } = useText();
   return (
-    <View className="gap-2 self-start px-1">
-      <Typography.Paragraph type="body-xs" numberOfLines={6} className="text-text-secondary">
-        {sourceText(text)}
-      </Typography.Paragraph>
-      {onKeepWorking ? (
-        <Button
-          size="sm"
-          variant="tertiary"
-          className="self-start rounded-full"
-          onPress={() => {
-            void haptics.selection();
-            onKeepWorking();
-          }}
-        >
-          <Button.Label className="font-sans font-semibold">{t("mobile.chat.keepWorking")}</Button.Label>
-        </Button>
-      ) : null}
-    </View>
+    <ChatAgentNotice
+      icon={CirclePause}
+      tone="muted"
+      text={sourceText(text)}
+      action={onKeepWorking ? { label: t("mobile.chat.keepWorking"), onPress: onKeepWorking } : null}
+    />
+  );
+}
+
+function ReplyStoppedNotice({ onKeepWorking }: { onKeepWorking: (() => void) | undefined }) {
+  const { t } = useText();
+  return (
+    <ChatAgentNotice
+      icon={CirclePause}
+      tone="muted"
+      text={t("mobile.chat.replyStopped")}
+      action={onKeepWorking ? { label: t("mobile.chat.keepWorking"), onPress: onKeepWorking } : null}
+    />
   );
 }
 
 function NoAnswerNotice({ text }: { text: string }) {
   const { sourceText } = useText();
-  const [warning] = useCSSVariable(["--openbot-warning-text"]);
-  const notice = sourceText(text);
-  return (
-    <View accessible accessibilityLabel={notice} className="flex-row items-start gap-1.5 self-start px-1">
-      <TriangleAlert size={14} color={String(warning)} style={{ marginTop: 2 }} />
-      <Typography.Paragraph type="body-xs" numberOfLines={6} className="shrink text-warning-text">
-        {notice}
-      </Typography.Paragraph>
-    </View>
-  );
+  return <ChatAgentNotice icon={MessageCircleX} tone="muted" text={sourceText(text)} />;
 }
 
 const SCREEN_MOTION = new Set(["atLatest", "atBottom", "userScrolled"]);
@@ -1612,7 +1721,6 @@ export const ChatMessageList = memo(function ChatMessageList({
   upload,
   outboxStatuses,
   target,
-  rowsShown,
   accessibilityHidden = false,
   activity,
   activities,
@@ -1632,6 +1740,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onKeepWorking,
   questionForm,
   onSelectQuestion,
+  selectableQuestionIds,
   activityAccessory,
   approvals = NO_APPROVALS,
   browserRequests = NO_BROWSER_REQUESTS,
@@ -1736,7 +1845,8 @@ export const ChatMessageList = memo(function ChatMessageList({
   const themeMuted = String(themeMutedColor);
   const reducedMotion = useReducedMotion();
   const textReveal = useMotionPreference("textReveal");
-  const animateMessages = isFocused && online && appActive;
+  const animateActivity = isFocused && online;
+  const animateMessages = animateActivity && appActive;
   const watchesArrivals = animateMessages && historyState === "ready" && !catchingUp;
   const replyHaptics = useReplyHaptics(watchesArrivals && motion.responseVisible);
   const conversationKey = JSON.stringify([target.serverId, target.kind, target.id]);
@@ -1764,7 +1874,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   );
   const { arriving: arrivals, entrances } = useMessageArrivals(replySession.key, messages, watchesArrivals);
   const messageColorMode = useMessageColor((state) => state.mode);
-  const customMessageColor = useMessageColor((state) => state.customColor);
+  const customMessageColor = useCustomMessageColor();
   const messageColorStyle = useMessageColor((state) => state.style);
   const backdropBubbleColor = useChatBackdrop((state) =>
     state.choice === "agent" ? state.agentPage?.bubbles?.yours : undefined,
@@ -1832,17 +1942,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   );
   const visibleMessages: VisibleMessage[] = listView.rows;
   const { dayLabels, images } = listView;
-  const [openingShown, setOpeningShown] = useState(false);
-  useEffect(() => {
-    if (rowsShown || openingShown) return;
-    const frame = requestAnimationFrame(() => setOpeningShown(true));
-    return () => cancelAnimationFrame(frame);
-  }, [rowsShown, openingShown]);
-  const startsAtEnd = motion.startsAtEnd;
-  const rows = useMemo(
-    () => (rowsShown ? visibleMessages : openingShown && startsAtEnd ? openingRows(visibleMessages) : NO_ROWS),
-    [rowsShown, openingShown, startsAtEnd, visibleMessages],
-  );
+  const rows = visibleMessages;
   const tailIndex = rows.findLastIndex((message) => message.kind === "message" && message.author === "user");
   const focusIndex = !focusMessageId
     ? -1
@@ -1854,22 +1954,25 @@ export const ChatMessageList = memo(function ChatMessageList({
   const canLoadOlder = online && hasOlder && !olderLoading;
   useFoldScrollAnchor(motion.listRef);
   const [placedFocus, setPlacedFocus] = useState<string | null>(null);
-  const focusId = historyState === "ready" && rowsShown && focusIndex >= 0 ? (rows[focusIndex]?.id ?? null) : null;
+  const focusId = historyState === "ready" && focusIndex >= 0 ? (rows[focusIndex]?.id ?? null) : null;
   const focusHandlers = useLatest({ openAt: motion.openAt, onFocusPlaced });
   const [highlightedRowId, setHighlightedRowId] = useState<string | null>(null);
   const [highlightShown] = useState(() => new Set<string>());
   const highlightColor = String(useCSSVariable("--openbot-accent"));
   useEffect(() => {
+    if (focusUnread && motion.userScrolled && placedFocus === null) {
+      focusHandlers.current.onFocusPlaced?.();
+      return;
+    }
     if (!focusId || !motion.listPlaced || placedFocus === focusId) return;
     setPlacedFocus(focusId);
     void focusHandlers.current.openAt(focusIndex, focusUnread).then(() => {
       if (!focusUnread) setHighlightedRowId(focusId);
       focusHandlers.current.onFocusPlaced?.();
     });
-  }, [focusId, focusIndex, focusUnread, motion.listPlaced, placedFocus, focusHandlers]);
-  const unreadRowMissing =
-    focusUnread && Boolean(focusMessageId) && historyState === "ready" && rowsShown && focusIndex < 0;
-  const shownWithoutUnread = focusUnread && motion.historyVisible && placedFocus === null;
+  }, [focusId, focusIndex, focusUnread, motion.listPlaced, motion.userScrolled, placedFocus, focusHandlers]);
+  const unreadRowMissing = focusUnread && Boolean(focusMessageId) && historyState === "ready" && focusIndex < 0;
+  const shownWithoutUnread = focusUnread && !online && !focusId && motion.historyVisible && placedFocus === null;
   useEffect(() => {
     if (unreadRowMissing || shownWithoutUnread) focusHandlers.current.onFocusPlaced?.();
   }, [unreadRowMissing, shownWithoutUnread, focusHandlers]);
@@ -2028,6 +2131,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       sendChannels: shownSendChannels,
       canSelectText,
       canSelectQuestion,
+      selectableQuestionIds,
       listWidth,
       fileAgentId: target.kind === "agent" ? target.id : undefined,
       turnAttachments,
@@ -2067,6 +2171,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       shownSendChannels,
       canSelectText,
       canSelectQuestion,
+      selectableQuestionIds,
       listWidth,
       target.id,
       turnAttachments,
@@ -2086,7 +2191,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const { responseStyle, responseVisible } = motion;
   const promptController = questionForm?.messageId ? questionForm : undefined;
   const responseIds = useMemo(() => new Set(rows.slice(tailIndex + 1).map((row) => row.id)), [rows, tailIndex]);
-  const firstUserId = rowsShown && tailIndex === 0 && !hasOlder ? (rows[0]?.id ?? null) : null;
+  const firstUserId = tailIndex === 0 && !hasOlder ? (rows[0]?.id ?? null) : null;
   const openBranchSource = useLatest(onOpenBranchSource);
   const canOpenBranchSource = Boolean(onOpenBranchSource);
   const dividerRowId = useMemo(() => {
@@ -2130,16 +2235,22 @@ export const ChatMessageList = memo(function ChatMessageList({
   const canManageInstructions = useMobileWorkspaceSelector((current) =>
     current.canManageAgentInstructions(target.serverId),
   );
+  const canManageProviders = useMobileWorkspaceSelector((current) => current.canManageProviders(target.serverId));
   const eventActions = useMemo<ChatEventActions>(() => {
-    if (target.kind !== "agent") return { openSkills: null, openInstructions: null };
+    const openProvider = canManageProviders
+      ? (provider: AgentProviderId) =>
+          router.push({ pathname: "/server-settings/provider", params: { serverId: target.serverId, provider } })
+      : null;
+    if (target.kind !== "agent") return { openSkills: null, openInstructions: null, openProvider };
     const params = { agentId: target.id, serverId: target.serverId };
     return {
       openSkills: () => router.push({ pathname: "/agent-info/[agentId]/skills", params }),
       openInstructions: canManageInstructions
         ? () => router.push({ pathname: "/agent-info/[agentId]/instructions", params })
         : null,
+      openProvider,
     };
-  }, [target.kind, target.id, target.serverId, canManageInstructions]);
+  }, [target.kind, target.id, target.serverId, canManageInstructions, canManageProviders]);
   const routineRowType = useCallback(
     (message: VisibleMessage) => rowType(message, routineGroupsState),
     [routineGroupsState],
@@ -2171,10 +2282,17 @@ export const ChatMessageList = memo(function ChatMessageList({
   );
   const highlight = useMemo(() => ({ color: highlightColor, shown: highlightShown }), [highlightColor, highlightShown]);
   const lastMessage = messages.findLast(
-    (message) => message.kind !== "skill" && message.kind !== "site" && message.kind !== "notice",
+    (message) =>
+      message.kind !== "skill" && message.kind !== "site" && message.kind !== "notice" && message.kind !== "compaction",
   );
   const keepWorkingRowId =
-    onKeepWorking && canSend && !activeTurnId && !sending && !awaitingTurn && lastMessage?.kind === "plan-stopped"
+    onKeepWorking &&
+    canSend &&
+    !activeTurnId &&
+    !sending &&
+    !awaitingTurn &&
+    lastMessage &&
+    offersKeepWorking(lastMessage)
       ? lastMessage.id
       : null;
   const rowContext = useMemo<RowContextValue>(
@@ -2255,7 +2373,7 @@ export const ChatMessageList = memo(function ChatMessageList({
     );
     const latestStep =
       showThinking && !replying && latestThinking?.kind === "thinking" ? latestThinking.steps.at(-1) : undefined;
-    const thinkingDetail = latestStep && !latestStep.progress ? latestStep.text.replace(/\s+/gu, " ").trim() : null;
+    const thinkingDetail = latestStep && !latestStep.progress ? activityLine(latestStep.text) : null;
     const activityLabel =
       sending && !activity
         ? t("common.sending")
@@ -2281,7 +2399,7 @@ export const ChatMessageList = memo(function ChatMessageList({
             : activity?.phase === "responding"
               ? t("mobile.chat.activity.responding")
               : activity?.detail
-                ? sourceText(activity.detail)
+                ? activityLine(sourceText(activity.detail))
                 : replying
                   ? t("mobile.chat.activity.responding")
                   : t("mobile.chat.activity.thinking");
@@ -2298,12 +2416,12 @@ export const ChatMessageList = memo(function ChatMessageList({
       label: activityLabel,
       accessibilityLabel: `${activityAgent?.name ?? target.name}: ${activityLabel}`,
       agent: activityAgent,
-      mood: animateMessages ? agentActivityMood(activity) : "idle",
+      mood: animateActivity ? agentActivityMood(activity) : "idle",
       online,
-      animateAvatar: animateMessages,
+      animateAvatar: animateActivity,
       onPress: onOpenTurn && turnId ? () => onOpenTurn(turnId) : undefined,
       shimmer:
-        animateMessages &&
+        animateActivity &&
         motion.historyVisible &&
         motion.responseVisible &&
         !reducedMotion &&
@@ -2326,6 +2444,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   useEffect(() => {
     if (historyVisible && online && startListRef.current?.getState().isNearStart) startReached.current();
   }, [historyVisible, online, startListRef, startReached]);
+  useNearbyMarkdown(rows, listRows, historyVisible && isFocused && appActive, startListRef);
   const olderPageFrom = useRef<string | number | null>(null);
   useEffect(() => {
     if (olderLoading) {
@@ -2355,12 +2474,17 @@ export const ChatMessageList = memo(function ChatMessageList({
     [insets.left, insets.right, header],
   );
   const dataKey = `${conversationKey}:${motion.latestGeneration}`;
-  const drawDistance = Math.round(screen.height * DRAW_SCREENS);
+  const estimatedItemSize = useMemo(
+    () => estimatedRowSize(listRows, columnWidth, screen.height),
+    [listRows, columnWidth, screen.height],
+  );
+  const drawDistance = Math.round(screen.height * (historyVisible ? DRAW_SCREENS : OPENING_DRAW_SCREENS));
   const {
     listRef,
     startsAtEnd: listStartsAtEnd,
     followsEnd,
     composerHeight,
+    keyboardFreeze,
     keyboardLiftBehavior,
     onContentSizeChange,
     onViewportLayout,
@@ -2368,6 +2492,19 @@ export const ChatMessageList = memo(function ChatMessageList({
     onScrollEndDrag,
   } = motion;
   const followArrival = motion.followArrival;
+  const firstRowId = useLatest(listRows[0]?.id);
+  const keepPosition = useMemo(
+    () => ({
+      data: true,
+      size: true,
+      shouldRestorePosition: () => {
+        const first = firstRowId.current;
+        const state = listRef.current?.getState();
+        return !state || !first || state.start > 0 || state.indexByKey(first) !== undefined;
+      },
+    }),
+    [firstRowId, listRef],
+  );
   const lastRowId = useRef<string | null>(null);
   useLayoutEffect(() => {
     const previousId = lastRowId.current;
@@ -2388,18 +2525,19 @@ export const ChatMessageList = memo(function ChatMessageList({
         getFixedItemSize={emptyReplySize}
         renderItem={renderRow}
         recycleItems={false}
-        estimatedItemSize={ESTIMATED_ROW_SIZE}
+        estimatedItemSize={estimatedItemSize}
         estimatedListSize={estimatedListSize}
         drawDistance={drawDistance}
         experimental_adaptiveRender={ADAPTIVE_RENDER}
         experimental_hideItemsUntilMeasured
         initialScrollAtEnd={listStartsAtEnd}
         anchoredEndSpace={anchoredEndSpace}
-        maintainVisibleContentPosition={KEEP_VISIBLE_POSITION}
+        maintainVisibleContentPosition={keepPosition}
         maintainScrollAtEnd={followsEnd ? FOLLOW_END : false}
         sharedValues={sharedValues}
         contentInsetEndAdjustment={composerHeight}
         keyboardOffset={keyboardOffset}
+        freeze={keyboardFreeze}
         keyboardLiftBehavior={keyboardLiftBehavior}
         applyWorkaroundForContentInsetHitTestBug
         automaticallyAdjustKeyboardInsets={false}
@@ -2425,10 +2563,12 @@ export const ChatMessageList = memo(function ChatMessageList({
     [
       listRef,
       listRows,
+      keepPosition,
       dataKey,
       routineRowType,
       emptyReplySize,
       estimatedListSize,
+      estimatedItemSize,
       drawDistance,
       listStartsAtEnd,
       anchoredEndSpace,
@@ -2436,6 +2576,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       sharedValues,
       composerHeight,
       keyboardOffset,
+      keyboardFreeze,
       keyboardLiftBehavior,
       onReady,
       onStartReached,
@@ -2459,30 +2600,29 @@ export const ChatMessageList = memo(function ChatMessageList({
               <Spinner size="sm" color={themeMuted} />
             </View>
           ) : olderError ? (
-            <Button size="sm" variant="tertiary" isDisabled={!canLoadOlder} onPress={onLoadOlder}>
-              <Button.Label>{t("mobile.chat.history.retryOlder")}</Button.Label>
-            </Button>
+            <View className="self-stretch px-4">
+              <RetryLine
+                message={t("mobile.chat.history.olderLoadFailed")}
+                onRetry={onLoadOlder}
+                retrying={!canLoadOlder}
+              />
+            </View>
           ) : null}
         </View>
       ) : null}
       {historyState === "connecting" || historyState === "loading" ? (
         <View
-          className="flex-1"
+          className="h-13 items-center justify-center"
           accessible
           accessibilityLabel={
             historyState === "connecting" ? t("mobile.chat.history.connecting") : t("mobile.chat.history.loading")
           }
           accessibilityState={{ busy: true }}
-        />
-      ) : historyState === "error" ? (
-        <View className="flex-1 items-center justify-center gap-2">
-          <Typography.Paragraph align="center" className="text-text-secondary">
-            {t("mobile.chat.history.loadFailed")}
-          </Typography.Paragraph>
-          <Button variant="tertiary" onPress={onRetryHistory}>
-            <Button.Label>{t("common.tryAgain")}</Button.Label>
-          </Button>
+        >
+          <Spinner size="sm" color={themeMuted} />
         </View>
+      ) : historyState === "error" ? (
+        <LoadFailedView title={t("mobile.chat.history.loadFailed")} onRetry={onRetryHistory} />
       ) : null}
     </>
   );
@@ -2553,7 +2693,9 @@ export const ChatMessageList = memo(function ChatMessageList({
                             <ListHeaderContext value={listHeader}>
                               <ListFooterContext value={listFooter}>
                                 <RoutineOpenContext value={openRoutine}>
-                                  <ChatEventActionsContext value={eventActions}>{list}</ChatEventActionsContext>
+                                  <ChatEventActionsContext value={eventActions}>
+                                    <PreviewListContext value={listRef}>{list}</PreviewListContext>
+                                  </ChatEventActionsContext>
                                 </RoutineOpenContext>
                               </ListFooterContext>
                             </ListHeaderContext>

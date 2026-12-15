@@ -21,34 +21,16 @@ import {
 import { CLAUDE_API_KEY_ACCOUNT_ID } from "@openbot/contracts/team-protocol/claude-api-key-v1";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Chip, Typography } from "heroui-native";
-import type { LucideIcon } from "lucide-react-native";
-import CircleArrowUp from "lucide-react-native/icons/circle-arrow-up";
-import Clock from "lucide-react-native/icons/clock";
-import Download from "lucide-react-native/icons/download";
-import Globe from "lucide-react-native/icons/globe";
-import KeyRound from "lucide-react-native/icons/key-round";
-import Layers from "lucide-react-native/icons/layers";
-import LogIn from "lucide-react-native/icons/log-in";
-import LogOut from "lucide-react-native/icons/log-out";
-import Minimize2 from "lucide-react-native/icons/minimize-2";
-import Package from "lucide-react-native/icons/package";
-import Power from "lucide-react-native/icons/power";
-import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import RotateCcw from "lucide-react-native/icons/rotate-ccw";
-import Scale from "lucide-react-native/icons/scale";
-import Smartphone from "lucide-react-native/icons/smartphone";
-import Star from "lucide-react-native/icons/star";
-import UserPlus from "lucide-react-native/icons/user-plus";
-import UserRound from "lucide-react-native/icons/user-round";
-import Users from "lucide-react-native/icons/users";
-import Variable from "lucide-react-native/icons/variable";
-import X from "lucide-react-native/icons/x";
 import { useRef, useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 import { useUniwind } from "uniwind";
 import { useProviderAccountName } from "@/features/agents/components/agent-runtime-fields";
+import { showFailureAlert } from "@/features/analytics/failure-reports";
 import { useQueryScope } from "@/features/auth/context/mobile-session-context";
 import { ProviderMark } from "@/features/servers/components/provider-mark";
+import { ProviderSettingSection } from "@/features/servers/components/provider-setting-section";
+import { ServerLoadFailedView } from "@/features/servers/components/server-load-failed-view";
+import { ServerUnavailablePage } from "@/features/servers/components/server-unavailable-page";
 import { TrailingValue } from "@/features/servers/components/trailing-value";
 import {
   apiKeyAccountsOffered,
@@ -81,8 +63,35 @@ import { IDENTITY_PICTURE_SIZE, SettingsIdentityHeader } from "@/features/settin
 import { RowIcon } from "@/features/settings/components/settings-row-icon";
 import { useMobileWorkspace } from "@/features/workspace/context/mobile-workspace-context";
 import { queryKeys } from "@/features/workspace/model/query-keys";
+import { RetryLine } from "@/shared/components/states/state-views";
 import { haptics } from "@/shared/lib/haptics";
+import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, type MobileText, useText } from "@/shared/lib/text";
+import {
+  CircleArrowUp,
+  Clock,
+  Download,
+  Globe,
+  KeyRound,
+  Layers,
+  LogIn,
+  LogOut,
+  Minimize2,
+  type OpenBotIcon,
+  Package,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  Scale,
+  Smartphone,
+  Sparkles,
+  Star,
+  UserPlus,
+  UserRound,
+  Users,
+  Variable,
+  X,
+} from "@/shared/ui/icons";
 
 type RuntimeAction = "cancel" | "update" | "retry" | "download" | "check";
 
@@ -92,7 +101,7 @@ const RUNTIME_ACTION_ICONS = {
   retry: RotateCcw,
   download: Download,
   check: RefreshCw,
-} as const satisfies Record<RuntimeAction, LucideIcon>;
+} as const satisfies Record<RuntimeAction, OpenBotIcon>;
 
 const VERSION_SOURCE_KEYS = {
   system: "mobile.server.providers.versionInstalledByUser",
@@ -138,7 +147,6 @@ export function ServerProviderScreen() {
   const { agents } = useMobileWorkspace();
   const locked = useRef(false);
   const [pending, setPending] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const openSignInPage = useOpenSignIn();
 
@@ -146,29 +154,40 @@ export function ServerProviderScreen() {
     if (locked.current) return;
     locked.current = true;
     setPending(key);
-    setError(null);
     try {
       await operation();
       void haptics.notification("success");
     } catch (cause) {
-      setError(errorMessage(cause, t("mobile.server.providers.actionFailed")));
-      void haptics.notification("error");
+      const failed = currentText();
+      showFailureAlert(
+        cause,
+        "provider",
+        failed.t("mobile.server.providers.actionFailedTitle"),
+        failed.errorMessage(cause, failed.t("mobile.server.providers.actionFailed")),
+      );
     } finally {
       locked.current = false;
       setPending(null);
     }
   }
 
-  if (!available || !admin || !provider || !row)
+  if (!available)
+    return <ServerUnavailablePage serverId={serverId} permits={(checks) => checks.canManageProviders(serverId)} />;
+  if (!admin || !provider || !row)
     return (
       <SettingsContent>
-        <SettingsNote>
-          {!available || !provider
-            ? t("mobile.server.providers.unavailable")
-            : status.isError
-              ? errorMessage(status.error, t("mobile.server.providers.loadFailed"))
-              : t("mobile.server.providers.loading")}
-        </SettingsNote>
+        {provider && status.isError ? (
+          <ServerLoadFailedView
+            title={t("mobile.server.providers.loadFailed")}
+            error={status.error}
+            retrying={status.isFetching}
+            onRetry={() => void status.refetch()}
+          />
+        ) : (
+          <SettingsNote>
+            {t(provider ? "mobile.server.providers.loading" : "mobile.server.providers.unavailable")}
+          </SettingsNote>
+        )}
       </SettingsContent>
     );
 
@@ -240,7 +259,7 @@ export function ServerProviderScreen() {
             agents: currentText().format.list(users.map((agent) => agent.name)),
           })
         : null;
-    Alert.alert(
+    showConfirmSheet(
       currentText().t("mobile.server.providers.disconnectTitle", { name: signedInAs }),
       [currentText().t("mobile.server.providers.disconnectBody", { provider: providerName }), blocked]
         .filter(Boolean)
@@ -287,11 +306,6 @@ export function ServerProviderScreen() {
           </View>
         }
       />
-      {error ? (
-        <Typography.Paragraph accessibilityRole="alert" type="body-xs" className="px-4 text-danger-text">
-          {error}
-        </Typography.Paragraph>
-      ) : null}
       {message && !signInShown ? <SettingsNote>{sourceText(message)}</SettingsNote> : null}
       {signInShown ? (
         <SettingsSection
@@ -398,24 +412,33 @@ export function ServerProviderScreen() {
         />
       ) : null}
       {providerUse || (!off && (modelsShown || admin.defaultProvider)) ? (
-        <SettingsSection
+        <ProviderSettingSection
           title={t("mobile.server.providers.sectionUse")}
           footer={
             off
               ? t("mobile.server.providers.turnOnToUse", { name: row.name })
-              : (defaultProvider.error ??
-                (defaultProvider.current.isError
-                  ? errorMessage(defaultProvider.current.error, t("mobile.server.providers.loadFailed"))
-                  : models.list.isError
-                    ? errorMessage(models.list.error, t("mobile.server.providers.modelsLoadFailed"))
-                    : !admin.defaultProvider
-                      ? undefined
-                      : isDefault
-                        ? t("mobile.server.providers.startsWith", { name: row.name })
-                        : state !== "available"
-                          ? t("mobile.server.providers.connectFirst", { name: row.name })
-                          : undefined))
+              : !admin.defaultProvider
+                ? undefined
+                : isDefault
+                  ? t("mobile.server.providers.startsWith", { name: row.name })
+                  : state !== "available"
+                    ? t("mobile.server.providers.connectFirst", { name: row.name })
+                    : undefined
           }
+          loadFailed={
+            defaultProvider.current.isError
+              ? errorMessage(defaultProvider.current.error, t("mobile.server.providers.loadFailed"))
+              : models.list.isError
+                ? errorMessage(models.list.error, t("mobile.server.providers.modelsLoadFailed"))
+                : null
+          }
+          retrying={defaultProvider.current.isFetching || models.list.isFetching}
+          onRetry={() => {
+            if (defaultProvider.current.isError) void defaultProvider.current.refetch();
+            if (models.list.isError) void models.list.refetch();
+          }}
+          saveError={defaultProvider.error}
+          saveFailure={defaultProvider.failure}
         >
           {providerUse ? (
             <SettingsRow leading={<RowIcon icon={Power} />}>
@@ -464,7 +487,7 @@ export function ServerProviderScreen() {
               />
             </SettingsRow>
           ) : null}
-        </SettingsSection>
+        </ProviderSettingSection>
       ) : null}
       {!off && admin.environment && isProviderEnvironmentProvider(provider) ? (
         <SettingsSection title={t("mobile.server.environment.title")}>
@@ -486,18 +509,14 @@ export function ServerProviderScreen() {
       admin.cacheExpiryCompaction ? (
         <CacheExpiryCompactionSection serverId={serverId} setting={admin.cacheExpiryCompaction} />
       ) : null}
+      {(provider === "claude" || provider === "codex") && !off && admin.promptSuggestions ? (
+        <PromptSuggestionsSection serverId={serverId} setting={admin.promptSuggestions} />
+      ) : null}
       {!off && admin.compactWindow?.covers(provider) && isContextCompactionSizeProvider(provider) ? (
         <CompactWindowSection serverId={serverId} provider={provider} setting={admin.compactWindow} />
       ) : null}
       {row.apiKey ? (
-        <SettingsSection
-          title={t("mobile.server.providers.apiKey")}
-          footer={
-            keyState.isError
-              ? errorMessage(keyState.error, t("mobile.server.providers.keyLoadFailed"))
-              : keyDescription(row, keyState.data, text)
-          }
-        >
+        <SettingsSection title={t("mobile.server.providers.apiKey")} footer={keyDescription(row, keyState.data, text)}>
           <SettingsRow
             leading={<RowIcon icon={KeyRound} />}
             trailing={
@@ -522,6 +541,15 @@ export function ServerProviderScreen() {
               ) : null}
             </View>
           </SettingsRow>
+          {keyState.isError ? (
+            <SettingsRow disclosure={false}>
+              <RetryLine
+                message={errorMessage(keyState.error, t("mobile.server.providers.keyLoadFailed"))}
+                retrying={keyState.isFetching}
+                onRetry={() => void keyState.refetch()}
+              />
+            </SettingsRow>
+          ) : null}
         </SettingsSection>
       ) : null}
       {version || (runtime && runtimeAction) ? (
@@ -611,19 +639,21 @@ function PromptCacheSection({
   const { t, errorMessage } = useText();
   const { theme } = useUniwind();
   const queryScope = useQueryScope();
-  const { current, saving, error, save } = useProviderSetting(
+  const { current, saving, error, failure, save } = useProviderSetting(
     queryKeys.providerPromptCache(queryScope, serverId),
     setting,
   );
   const label = t("mobile.server.providers.promptCache");
   return (
-    <SettingsSection
-      footer={
-        error ??
-        (current.isError
-          ? errorMessage(current.error, t("mobile.server.providers.promptCacheLoadFailed"))
-          : t("mobile.server.providers.promptCacheHint"))
+    <ProviderSettingSection
+      footer={t("mobile.server.providers.promptCacheHint")}
+      loadFailed={
+        current.isError ? errorMessage(current.error, t("mobile.server.providers.promptCacheLoadFailed")) : null
       }
+      retrying={current.isFetching}
+      onRetry={() => void current.refetch()}
+      saveError={error}
+      saveFailure={failure}
     >
       <SettingsRow
         disclosure={false}
@@ -646,7 +676,7 @@ function PromptCacheSection({
       >
         <Typography.Paragraph>{label}</Typography.Paragraph>
       </SettingsRow>
-    </SettingsSection>
+    </ProviderSettingSection>
   );
 }
 
@@ -660,18 +690,22 @@ function CacheExpiryCompactionSection({
   const { t, errorMessage } = useText();
   const { theme } = useUniwind();
   const queryScope = useQueryScope();
-  const { current, saving, error, save } = useProviderSetting(
+  const { current, saving, error, failure, save } = useProviderSetting(
     queryKeys.providerCacheExpiryCompaction(queryScope, serverId),
     setting,
   );
   return (
-    <SettingsSection
-      footer={
-        error ??
-        (current.isError
+    <ProviderSettingSection
+      footer={t("mobile.server.providers.cacheExpiryCompactionHint")}
+      loadFailed={
+        current.isError
           ? errorMessage(current.error, t("mobile.server.providers.cacheExpiryCompactionLoadFailed"))
-          : t("mobile.server.providers.cacheExpiryCompactionHint"))
+          : null
       }
+      retrying={current.isFetching}
+      onRetry={() => void current.refetch()}
+      saveError={error}
+      saveFailure={failure}
     >
       <SettingsRow leading={<RowIcon icon={Minimize2} />}>
         <SettingsSwitch
@@ -682,7 +716,45 @@ function CacheExpiryCompactionSection({
           onValueChange={(enabled) => save(enabled)}
         />
       </SettingsRow>
-    </SettingsSection>
+    </ProviderSettingSection>
+  );
+}
+
+function PromptSuggestionsSection({
+  serverId,
+  setting,
+}: {
+  serverId: string;
+  setting: NonNullable<ProviderAdmin["promptSuggestions"]>;
+}) {
+  const { t, errorMessage } = useText();
+  const { theme } = useUniwind();
+  const queryScope = useQueryScope();
+  const { current, saving, error, failure, save } = useProviderSetting(
+    queryKeys.providerPromptSuggestions(queryScope, serverId),
+    setting,
+  );
+  return (
+    <ProviderSettingSection
+      footer={t("mobile.server.providers.promptSuggestionsHint")}
+      loadFailed={
+        current.isError ? errorMessage(current.error, t("mobile.server.providers.promptSuggestionsLoadFailed")) : null
+      }
+      retrying={current.isFetching}
+      onRetry={() => void current.refetch()}
+      saveError={error}
+      saveFailure={failure}
+    >
+      <SettingsRow leading={<RowIcon icon={Sparkles} />}>
+        <SettingsSwitch
+          value={current.data?.enabled === true}
+          disabled={saving || !current.isSuccess}
+          label={t("mobile.server.providers.promptSuggestions")}
+          dark={theme === "dark"}
+          onValueChange={(enabled) => save(enabled)}
+        />
+      </SettingsRow>
+    </ProviderSettingSection>
   );
 }
 
@@ -704,7 +776,7 @@ function CompactWindowSection({
   const { t, format, errorMessage } = useText();
   const { theme } = useUniwind();
   const queryScope = useQueryScope();
-  const { current, saving, error, save } = useProviderSetting(
+  const { current, saving, error, failure, save } = useProviderSetting(
     queryKeys.providerCompactWindow(queryScope, serverId),
     setting,
   );
@@ -721,15 +793,17 @@ function CompactWindowSection({
           : t("mobile.server.providers.compactWindowModelLimit"),
   }));
   return (
-    <SettingsSection
+    <ProviderSettingSection
       footer={
-        error ??
-        (current.isError
-          ? errorMessage(current.error, t("mobile.server.providers.compactWindowLoadFailed"))
-          : claude
-            ? t("mobile.server.providers.compactWindowHint")
-            : t("mobile.server.providers.compactWindowOpenBotHint"))
+        claude ? t("mobile.server.providers.compactWindowHint") : t("mobile.server.providers.compactWindowOpenBotHint")
       }
+      loadFailed={
+        current.isError ? errorMessage(current.error, t("mobile.server.providers.compactWindowLoadFailed")) : null
+      }
+      retrying={current.isFetching}
+      onRetry={() => void current.refetch()}
+      saveError={error}
+      saveFailure={failure}
     >
       <SettingsRow
         disclosure={false}
@@ -752,7 +826,7 @@ function CompactWindowSection({
       >
         <Typography.Paragraph>{label}</Typography.Paragraph>
       </SettingsRow>
-    </SettingsSection>
+    </ProviderSettingSection>
   );
 }
 

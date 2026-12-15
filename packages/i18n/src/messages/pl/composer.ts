@@ -105,6 +105,10 @@ export const messages = {
   "composer.placeholder.message": "Wiadomość do: {name}",
   "composer.placeholder.messageAgent": "Wiadomość do agenta",
   "composer.placeholder.answer": "Wpisz odpowiedź",
+  "composer.suggestion.key": "Tab",
+  "composer.suggestion.use": "Użyj sugerowanej wiadomości",
+  "composer.suggestion.description":
+    "Sugerowana wiadomość: {text}. Naciśnij Tab, aby jej użyć, lub Esc, aby ją usunąć.",
   "composer.add.label": "Dodaj do promptu",
   "composer.add.files": "Załącz pliki",
   "composer.add.teach": "Naucz zadania",
@@ -122,7 +126,7 @@ export const messages = {
   "composer.voice.microphoneStopped":
     "Mikrofon przestał działać. To, co zostało powiedziane do tej chwili, jest w wiadomości.",
   "composer.voice.languageNotice":
-    "Dyktowanie zna 25 języków europejskich, na przykład angielski. Inne języki wymagają większego modelu ({size}), a tekst pojawia się po zatrzymaniu.",
+    "Dyktowanie samo rozpoznaje język spośród 25 języków europejskich, na przykład angielskiego. Dla innego języka albo gdy Twoje słowa pojawiają się w złym języku, użyj większego modelu ({size}). Tekst pojawi się wtedy po zatrzymaniu.",
   "composer.voice.languageNotice.action": "Mówię w innym języku",
   "composer.send.saveQueued": "Zapisz wiadomość z kolejki",
   "composer.send.voice": "Wyślij wiadomość głosową",

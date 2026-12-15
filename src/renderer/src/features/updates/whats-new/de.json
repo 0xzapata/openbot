@@ -1,5 +1,94 @@
 [
   {
+    "version": "0.89.0",
+    "date": "2026-12-13",
+    "notices": ["Aktualisiere deinen verbundenen Server auf 0.89.0, um die neuen Serverfunktionen zu nutzen."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Stelle einem Agenten eine Frage zu einem Teil deines Bildschirms. Drücke Option+Space auf dem Mac oder Alt+Q unter Windows oder Linux, wähle einen Bereich aus und tippe oder diktiere deine Frage.",
+          "Dashboard-Seiten. Bitte einen Agenten, eine Seite mit Zahlen, Diagrammen, Tabellen und Schaltflächen zu erstellen, und veröffentliche sie im Web, wenn du willst.",
+          "Nachdem ein Claude- oder Codex-Agent geantwortet hat, kann das Nachrichtenfeld eine vorgeschlagene nächste Nachricht zeigen. Drücke Tab, um sie zu verwenden.",
+          "Codex-Agenten auf GPT-6.3 Astra können den Modus „Dauerhaft“ nutzen, um an einer langen Aufgabe weiterzuarbeiten, ohne eine neue Nachricht von dir.",
+          "Du kannst den lokalen Standardserver löschen und innerhalb von 30 Tagen wiederherstellen."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Verbundene Server verbinden sich schneller, auch nach einer Trennung, und senden weniger Daten.",
+          "Die Seitenleiste zeigt für jeden Anbieter einen Nutzungsring. Wähle einen Ring, um Kontolimits und Zurücksetzzeiten zu vergleichen."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Stoppen beendet jetzt einen Claude-Agenten, der an einem langen Schritt arbeitet, samt seinen wartenden Nachrichten.",
+          "Gemini fordert dich nach einem kurzen Netzwerkausfall nicht mehr zur erneuten Anmeldung auf."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.88.0",
+    "date": "2026-12-10",
+    "notices": ["Aktualisiere deinen verbundenen Server auf 0.88.0, um die neuen Serverfunktionen zu nutzen."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Chatte mit dem Workflow-Editor neben der Workflow-Arbeitsfläche. Er kennt die Schritte, die du ausgewählt hast, und zeigt jeden Schritt, den er ändert.",
+          "Sprich mit jedem Agenten über die Stimme von Gemini Live. Schalte sie unter Einstellungen › Diktat ein und füge deinen Gemini-API-Schlüssel hinzu.",
+          "Die Seite Nutzung zeigt, wie viel deine Tarife von ChatGPT, Claude, Gemini und Grok im Vergleich zu API-Preisen sparen.",
+          "Lösche dein Konto unter Einstellungen › Profil. Du kannst die Löschung 30 Tage lang abbrechen."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Wenn deine E-Mail-Adresse eine falsch geschriebene Domain hat, zeigt das Anmeldeformular die korrigierte Adresse."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Ein langer Chat wird nicht mehr langsam, wenn du weit nach oben scrollst und dann wieder nach unten.",
+          "Wenn OpenBot neu startet oder abstürzt, während ein Agent an deiner Nachricht arbeitet, macht der Agent jetzt weiter."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.87.0",
+    "date": "2026-12-08",
+    "notices": ["Aktualisiere deinen verbundenen Server auf 0.87.0, um die neuen Serverfunktionen zu nutzen."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Füge Gmail, Google Drive, Docs, Sheets, Slides und Calendar aus dem Marketplace hinzu. Melde dich mit deinem Google-Konto an; du musst Google Cloud nicht einrichten.",
+          "Öffne Your Year with OpenBot über die Karte in der Seitenleiste, um eine kurze Übersicht deines Jahres auf einem Server zu sehen, und teile sie als Bild oder Video.",
+          "Ein neuer Thread bekommt jetzt einen kurzen Titel vom Modell des Agenten."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Agenten versuchen jetzt zuerst selbst, ein CAPTCHA zu lösen, bevor sie dich bitten, den Browser zu übernehmen.",
+          "Lange Dateinamen werden jetzt in der Mitte gekürzt, damit du weiterhin den Dateityp siehst."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Eine Nachricht, die du an einen beschäftigten Claude-Agenten sendest, bringt ihn nicht mehr dazu, seine Aufgabe zu stoppen.",
+          "Die Fragekarte eines Agenten schließt sich nach 10 Minuten nicht mehr von selbst."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.86.1",
     "date": "2026-12-08",
     "notices": ["Aktualisiere deinen verbundenen Server auf 0.86.1, um dort WhatsApp-Agenten zu verbinden."],

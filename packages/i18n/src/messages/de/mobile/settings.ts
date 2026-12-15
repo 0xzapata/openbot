@@ -69,8 +69,7 @@ export const messages = {
   "mobile.settings.sessions.title": "Angemeldete Geräte",
   "mobile.settings.sessions.loading": "Sitzungen werden geladen…",
   "mobile.settings.sessions.refresh": "Sitzungen aktualisieren",
-  "mobile.settings.sessions.updateFailed":
-    "Die Kontositzungen konnten nicht aktualisiert werden. Lade sie neu und versuche es erneut.",
+  "mobile.settings.sessions.loadFailed": "Die angemeldeten Geräte konnten nicht geladen werden.",
   "mobile.settings.sessions.empty": "Keine aktiven Kontositzungen.",
   "mobile.settings.sessions.row": "{kind} · Zuletzt aktiv {date}",
   "mobile.settings.sessions.rowCurrent": "{kind} · Zuletzt aktiv {date} · Dieses Gerät",
@@ -79,8 +78,11 @@ export const messages = {
   "mobile.settings.sessions.disconnectBody":
     "Dies beendet auch die aktiven Remote-Verbindungen des Kontos. Das Gerät kann sich erneut anmelden.",
   "mobile.settings.sessions.disconnect": "Trennen",
+  "mobile.settings.sessions.disconnectFailed": "Das Gerät konnte nicht getrennt werden.",
   "mobile.settings.dictation.footer":
     "Die Sprache, die du mit der Erkennung des Telefons sprichst, in einem Sprachgespräch und beim Diktieren. Automatisch verwendet die Sprache der Tastatur, mit der du schreibst, und sonst die erste Sprache in den Telefoneinstellungen, die sie unterstützt.",
+  "mobile.settings.dictation.serviceFooter":
+    "Die Sprache, die du sprichst, in einem Sprachgespräch und beim Diktieren. Bei Automatisch erkennt der Sprachdienst die Sprache selbst.",
   "mobile.settings.dictation.automatic": "Automatisch",
   "mobile.settings.appearance.title": "Darstellung",
   "mobile.settings.appearance.footer": "System folgt der Darstellung deines Geräts.",
@@ -120,7 +122,7 @@ export const messages = {
   "mobile.settings.appearance.messageColorSaturation": "Sättigung",
   "mobile.settings.appearance.messageColorLightness": "Helligkeit",
   "mobile.settings.appearance.messageColorFooter":
-    "Mit Agentenfarbe verwenden deine Nachrichten in einem Agentenchat die Farbe dieses Agenten. Mit eigener Farbe verwenden deine Nachrichten in allen Chats die gewählte Farbe. Die Textfarbe passt sich an, damit der Text lesbar bleibt.",
+    "Mit Agentenfarbe verwenden deine Nachrichten in einem Agentenchat die Farbe dieses Agenten. Mit eigener Farbe verwenden deine Nachrichten in allen Chats die gewählte Farbe. Die eigene Farbe ist die Chatfarbe deines Kontos: Deine anderen Geräte und die Personen auf deinen Servern sehen sie auch. Die Textfarbe passt sich an, damit der Text lesbar bleibt.",
   "mobile.settings.appearance.bubbleStyle": "Blasenstil",
   "mobile.settings.appearance.bubbleStyleSolid": "Voll",
   "mobile.settings.appearance.bubbleStyleTint": "Getönt",
@@ -289,7 +291,6 @@ export const messages = {
   "mobile.settings.notificationRules.offline": "Offline",
   "mobile.settings.notificationRules.loadFailed":
     "Die Mitteilungseinstellungen von {server} konnten nicht geladen werden.",
-  "mobile.settings.notificationRules.retry": "Wiederholen",
   "mobile.settings.notificationRules.devicesTitle": "Zwischen Geräten",
   "mobile.settings.notificationRules.awayOnly": "Nur ans Telefon senden, wenn ich weg bin",
   "mobile.settings.notificationRules.awayOnlyHint": "Während du einen Computer benutzt, bleibt dein Telefon still.",
@@ -448,6 +449,7 @@ export const messages = {
   "mobile.settings.voice.unavailable":
     "Diese App-Version kann Antworten nicht vorlesen. Aktualisiere die App für Sprachgespräche.",
   "mobile.settings.voice.removeFailed": "Entfernen fehlgeschlagen. Versuche es erneut.",
+  "mobile.settings.voice.models.chooseFailed": "Der Wechsel zu diesem Modell ist fehlgeschlagen. Versuche es erneut.",
   "mobile.settings.voice.engine.title": "Antwortstimme",
   "mobile.settings.voice.engine.supertonic": "Supertonic 3",
   "mobile.settings.voice.supertonic.title": "Supertonic 3",
@@ -519,6 +521,8 @@ export const messages = {
   "mobile.settings.voice.languages.title": "Bevorzugte Sprachen",
   "mobile.settings.voice.languages.rowFooter":
     "Modelle, die diese Sprachen gut können, stehen auf den Modellseiten oben als Vorschlag.",
+  "mobile.settings.voice.languages.rowFooterDictation":
+    "Modelle, die diese Sprachen gut können, stehen auf den Modellseiten oben als Vorschlag. Die Sprache, die du sprichst, legst du unter Diktiersprache fest.",
   "mobile.settings.voice.languages.search": "Sprachen suchen",
   "mobile.settings.voice.languages.chosen": "Deine Sprachen",
   "mobile.settings.voice.languages.all": "Alle Sprachen",
@@ -639,15 +643,9 @@ export const messages = {
   "mobile.settings.voice.server.removeFailed": "Der Sprachserver konnte nicht entfernt werden.",
   "mobile.settings.voice.elevenLabs.recognitionFooter":
     "OpenBot streamt deine Sprache mit einem Einmal-Token an ElevenLabs, und ElevenLabs rechnet über dein Konto ab. Der Schlüssel bleibt auf diesem Telefon.",
-  "mobile.settings.agents.title": "Agenten",
-  "mobile.settings.agents.serversFooter":
-    "Wähle einen Server. Hier stehen nur die Server, auf denen du Eigentümer oder Admin bist.",
   "mobile.settings.agents.offline": "Verbinde dich mit diesem Server, um seine Agenteneinstellungen zu ändern.",
   "mobile.settings.agents.loadFailed": "Die Agenten konnten nicht gelesen werden.",
   "mobile.settings.agents.defaults": "Standardwerte",
-  "mobile.settings.agents.defaultsFooter":
-    "Agenten folgen diesen Standardwerten, außer du änderst sie für einen Agenten.",
-  "mobile.settings.agents.value": "Standard: {value}",
   "mobile.settings.agents.on": "An",
   "mobile.settings.agents.off": "Aus",
   "mobile.settings.agents.count": "{on} von {total} an",
@@ -767,7 +765,8 @@ export const messages = {
   "mobile.settings.invite.loadFailed": "Einladungslink konnte nicht geladen werden.",
   "mobile.settings.invite.unavailable": "Einladungslinks sind auf diesem Kontoserver nicht verfügbar.",
   "mobile.settings.voice.cues.title": "Start- und Endtöne",
-  "mobile.settings.voice.cues.footer": "Spielt einen kurzen Ton, wenn ein Sprachgespräch beginnt und wenn es endet.",
+  "mobile.settings.voice.cues.footer":
+    "Spielt einen kurzen Ton, wenn ein Sprachgespräch beginnt, wenn es endet und jedes Mal, wenn du an der Reihe bist.",
   "mobile.settings.voice.profile.title": "Nur meine Stimme",
   "mobile.settings.voice.profile.on": "Ein",
   "mobile.settings.voice.profile.off": "Aus",

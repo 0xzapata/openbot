@@ -38,15 +38,23 @@ import {
 } from "@/features/auth/api/mobile-auth";
 import { startMobileAccountLive } from "@/features/auth/model/mobile-account-live";
 import { deleteChatMedia } from "@/features/chat/model/chat-media-folder";
-import { deleteComposerDrafts } from "@/features/chat/model/composer-drafts";
+import { deleteSavedComposerDrafts, openAccountComposerDrafts } from "@/features/chat/model/composer-drafts";
+import { deleteHealthAlwaysAllowed } from "@/features/chat/model/health-always-allowed";
 import { deleteLocationAlwaysAllowed } from "@/features/chat/model/location-always-allowed";
 import { deleteSideQuestions } from "@/features/chat/model/side-questions";
 import { clearPushNotificationInbox } from "@/features/push-notifications/push-notification-inbox";
+import { perfMarks } from "@/features/screen-metrics/perf-marks";
 import { deleteAgentBackdrops } from "@/features/settings/model/chat-backdrop";
 import { deleteAgentAvatars } from "@/features/workspace/model/agent-avatar-cache";
 import { type QueryScope, queryKeys } from "@/features/workspace/model/query-keys";
 import { deleteSignalHomes } from "@/features/workspace/model/signal-homes";
-import { deleteWorkspaceCaches } from "@/features/workspace/model/workspace-cache";
+import { prefetchTrustedHostKeys } from "@/features/workspace/model/trusted-host-keys";
+import {
+  deleteWorkspaceCaches,
+  openWorkspaceCache,
+  prefetchWorkspaceCacheKey,
+} from "@/features/workspace/model/workspace-cache";
+import { clearStateLayer } from "@/shared/components/states/state-layer-store";
 import { queryClient } from "@/shared/lib/query-client";
 import { untilForeground } from "@/shared/lib/until-foreground";
 import { useAppForeground } from "@/shared/lib/use-app-foreground";
@@ -79,6 +87,21 @@ interface MobileSessionContextValue {
 
 const MobileSessionContext = createContext<MobileSessionContextValue | null>(null);
 
+const WORKSPACE_CACHE_WAIT_MS = 60;
+
+function workspaceCacheReady(session: MobileSession): Promise<void> {
+  const ready = openWorkspaceCache(`${session.apiUrl}:${session.user.id}`)?.ready();
+  if (!ready) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, WORKSPACE_CACHE_WAIT_MS);
+    void ready.then((hostIds) => {
+      prefetchTrustedHostKeys(session.apiUrl, session.user.id, hostIds);
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 function deletePhoneCopy() {
   void deleteWorkspaceCaches();
   clearPushNotificationInbox();
@@ -86,7 +109,10 @@ function deletePhoneCopy() {
   deleteAgentAvatars();
   deleteChatMedia();
   deleteLocationAlwaysAllowed();
+  deleteHealthAlwaysAllowed();
   deleteSignalHomes();
+  clearStateLayer();
+  deleteSavedComposerDrafts();
 }
 
 export function MobileSessionProvider({ children }: PropsWithChildren) {
@@ -145,7 +171,7 @@ export function MobileSessionProvider({ children }: PropsWithChildren) {
       queryClient.removeQueries({ queryKey: queryKeys.creditActivity() });
       queryClient.removeQueries({ queryKey: queryKeys.referrals() });
       queryClient.removeQueries({ queryKey: queryKeys.extensionSignIn() });
-      deleteComposerDrafts();
+      openAccountComposerDrafts(session ? `${session.apiUrl}:${session.user.id}` : null);
       deleteSideQuestions();
     }
     if (sessionRef.current && !session) deletePhoneCopy();
@@ -160,8 +186,9 @@ export function MobileSessionProvider({ children }: PropsWithChildren) {
         error instanceof MobileSessionExpiredError &&
         sessionRef.current &&
         sameCredential(sessionRef.current, initiatingSession)
-      )
+      ) {
         setCurrentSession(null);
+      }
     },
     [setCurrentSession],
   );
@@ -170,10 +197,16 @@ export function MobileSessionProvider({ children }: PropsWithChildren) {
     let active = true;
     const scope = sessionScope.current;
     void untilForeground().then(loadAnalyticsPreference);
+    prefetchWorkspaceCacheKey();
     const read = () =>
-      readMobileSession().then((stored) => {
+      readMobileSession().then(async (stored) => {
         if (!active || scope !== sessionScope.current) return;
         if (!stored) deletePhoneCopy();
+        else {
+          perfMarks.cacheStage("session");
+          await workspaceCacheReady(stored);
+          if (!active || scope !== sessionScope.current) return;
+        }
         setCurrentSession(stored);
       });
     void read()
@@ -199,7 +232,8 @@ export function MobileSessionProvider({ children }: PropsWithChildren) {
           await validateMobileSession(current, (validated) => {
             if (!active) return;
             const next = resolveSessionValidation(sessionRef.current, current, validated);
-            if (next !== sessionRef.current) setCurrentSession(next);
+            if (next === sessionRef.current) return;
+            setCurrentSession(next);
           });
         }),
       Date.now,

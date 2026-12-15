@@ -12,6 +12,7 @@ import {
   type WorkflowFoldersSnapshot,
   type WorkflowGraph,
   type WorkflowNodeKind,
+  type WorkflowStep,
   type WorkflowSummary,
   type WorkflowTriggerState,
   type WorkflowVersion,
@@ -82,6 +83,7 @@ import { useText } from "../../text";
 import {
   type AddItem,
   addGroups,
+  addOption,
   dropKinds,
   insertKinds,
   KIND_LABEL,
@@ -109,7 +111,7 @@ import { WorkflowMediaComposer } from "./WorkflowMediaComposer";
 import { minimapLayout, WorkflowMinimap } from "./WorkflowMinimap";
 import { NoteNode } from "./WorkflowNoteNode";
 import { OutputNode } from "./WorkflowOutputNode";
-import { type PickerGroup, PickerMenu } from "./WorkflowPicker";
+import { type PickerGroup, PickerMenu, pickerMatches } from "./WorkflowPicker";
 import { PromptNode } from "./WorkflowPromptNode";
 import { WorkflowSearch } from "./WorkflowSearch";
 import { SHAPES, ShapeIcon, ShapeNode, ShapeSurface, shapeSize } from "./WorkflowShapeNode";
@@ -227,6 +229,7 @@ import {
   indexRunView,
   isOpenRun,
   sameNodeRunState,
+  WORKFLOW_RUN_PAGE,
   type WorkflowNodeRunState,
   type WorkflowRunView,
 } from "./workflow-run-view";
@@ -260,6 +263,7 @@ export interface WorkflowCanvasProps {
   frame?: "window" | undefined;
   server?: string | undefined;
   agentProgress?: ((agentId: string) => WorkflowAgentProgress | undefined) | undefined;
+  fitCover?: (() => number) | undefined;
   onGraphChange: (graph: WorkflowGraph) => void;
   onRun: (input: { fromNodeId?: string }) => void;
   onRunStep: (nodeId: string, takes?: number) => void;
@@ -364,7 +368,7 @@ const BUILD_LINGER = 900;
 const BUILD_FADE = 240;
 const FIT_MARGIN = 64;
 const FOLDED_STATUS: readonly WfnRunStatus[] = ["failed", "approval", "running"];
-const HOST_TRIGGERS: readonly string[] = ["github", "discord", "telegram", "slack"];
+const HOST_TRIGGERS: readonly string[] = ["github", "discord", "telegram", "slack", "email"];
 const HOST_OUTPUTS: readonly string[] = [...HOST_TRIGGERS, "chat-channel"];
 const TOOLBAR_GAP = 12;
 const STRIP_ROOM = 8 + 52 + 8;
@@ -376,6 +380,11 @@ const NEW_NODE = { width: 300, height: 240 };
 const PICTURE_ROW = 4;
 const PLACE_STEP = 40;
 const TIDY_LABELS: ReadonlySet<WorkflowNodeKind> = new Set(["text", "note", "shape"]);
+const NEEDS_EARLIER_RESULT: ReadonlySet<WorkflowNodeKind> = new Set(["condition", "output"]);
+const READY_SOURCES: ReadonlySet<WorkflowNodeKind> = new Set(["trigger", "prompt"]);
+const NO_TEXT_SOURCES: ReadonlySet<WorkflowNodeKind> = new Set(["image", "asset"]);
+const byStartThenAttempt = (left: WorkflowStep, right: WorkflowStep) =>
+  (left.startedAt ?? "").localeCompare(right.startedAt ?? "") || left.attempt - right.attempt;
 const TIDY_REACH = 160;
 const TIDY_CLEAR_GAP = 24;
 const TIDY_MOTION_MS = 320;
@@ -699,6 +708,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     },
     error: (id) => runStateOf(id)?.error,
     resultsOf: (id) => runStateOf(id)?.results ?? [],
+    listsResults: (id) => kindOf(id) !== "approval",
     pendingOf: (id) => (kindOf(id) === "image" ? (runStateOf(id)?.pending ?? []) : []),
     duplicate: (id) => duplicateNodes([id]),
     resetSize: (id) => resetSize(id),
@@ -724,6 +734,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     },
     rotateWebhookSecret: untrack(() => props.onRotateWebhookSecret),
     runStep: (id) => runNode(id),
+    waitsForEarlier: (id) => waitsForEarlier(id),
     stopStep: (id) => {
       const pending = runStateOf(id)?.pending ?? [];
       if (pending.length === 0) {
@@ -1469,16 +1480,19 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     setFollowing(undefined);
   };
   onCleanup(() => cancelAnimationFrame(followFrame));
+  let fitted = false;
   const moveCamera = (next: Camera, byUser = true) => {
     stopGlide();
     if (byUser) stopFollow();
     cameraMoved ||= byUser;
+    fitted = false;
     placeCamera(next);
   };
   const glideTo = (next: Camera, motion: CameraMotion) => {
     stopGlide();
     stopFollow();
     cameraMoved = true;
+    fitted = false;
     const goal = { ...next, scale: clampScale(next.scale) };
     glide.goal = goal;
     if (viewport) viewport.dataset.cameraMoving = "";
@@ -1502,7 +1516,8 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     glideTo(zoomAround(scale, { x: view().width / 2, y: view().height / 2 }, target()), "step");
   const zoomBy = (factor: number) => zoomTo(target().scale * factor);
   const fitView = (byUser: boolean) => {
-    const { width, height } = view();
+    const { width: full, height } = view();
+    const width = full - Math.min(props.fitCover?.() ?? 0, full / 2);
     const boxes = [
       ...live().flatMap((node) => {
         const box = boxOf(node.id);
@@ -1525,12 +1540,22 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     );
     const next = {
       scale,
-      x: (width - (right - left) * scale) / 2 - left * scale,
-      y: (height - (bottom - top) * scale) / 2 - top * scale,
+      x: Math.max((width - (right - left) * scale) / 2, FIT_MARGIN) - left * scale,
+      y: Math.max((height - (bottom - top) * scale) / 2, FIT_MARGIN) - top * scale,
     };
     if (byUser) glideTo(next, "flight");
     else moveCamera(next, false);
+    fitted = true;
   };
+  createEffect(
+    () => props.fitCover?.() ?? 0,
+    (cover, previous) => {
+      if (previous === undefined || cover === previous || !(fitted || !cameraMoved)) return;
+      untrack(() => {
+        if (!following()) fitView(true);
+      });
+    },
+  );
 
   const endTidy = (land: boolean) => {
     const goals = tidyGoals;
@@ -2557,7 +2582,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     return addGroups(allowed)
       .map((group) => ({
         label: group.label,
-        items: group.items.filter((item) => kinds.includes(item) && t(item.label).toLowerCase().includes(words)),
+        items: group.items.filter((item) => kinds.includes(item) && pickerMatches(addOption(t, item), words)),
       }))
       .filter((group) => group.items.length > 0);
   };
@@ -2710,8 +2735,30 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     const kind = kindOf(id);
     return kind !== undefined && kind !== "approval" && isWorkflowStepKind(kind) && !running() && !frozen();
   };
+  const latestDone = createMemo(() => {
+    const steps = [...props.runs.runs.flatMap((entry) => entry.steps), ...props.runs.soloSteps];
+    const done = steps.filter((step) => step.status === "done").sort(byStartThenAttempt);
+    return new Map(done.map((step) => [step.nodeId, step]));
+  });
+  const historyLoaded = () => props.runs.nextBefore === null && props.runs.soloSteps.length < WORKFLOW_RUN_PAGE;
+  const waitsForEarlier = (id: string) => {
+    const kind = kindOf(id);
+    if (!kind || !NEEDS_EARLIER_RESULT.has(kind) || !historyLoaded()) return false;
+    const sources = canvas.edges().flatMap((edge) => {
+      const source = edge.to === id && !board.isRemoved(edge.from) ? kindOf(edge.from) : undefined;
+      return source && !NO_TEXT_SOURCES.has(source) ? [{ kind: source, done: latestDone().get(edge.from), edge }] : [];
+    });
+    return (
+      sources.length > 0 &&
+      sources.every(
+        (source) =>
+          !READY_SOURCES.has(source.kind) &&
+          (source.done === undefined || (source.kind === "condition" && source.done.branch !== source.edge.branch)),
+      )
+    );
+  };
   const runNode = (id: string) => {
-    if (board.creditsShort(id)) return;
+    if (board.creditsShort(id) || waitsForEarlier(id)) return;
     if (kindOf(id) === "trigger") props.onRun({ fromNodeId: id });
     else props.onRunStep(id, takesOf(id));
   };
@@ -3991,7 +4038,10 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
                 {(id) => (
                   <>
                     <Show when={runnable(id())}>
-                      <ContextMenu.Item disabled={board.creditsShort(id())} onSelect={() => board.runStep(id())}>
+                      <ContextMenu.Item
+                        disabled={board.creditsShort(id()) || waitsForEarlier(id())}
+                        onSelect={() => board.runStep(id())}
+                      >
                         <Play aria-hidden="true" />
                         <span class="wfn-menu-text">
                           {kindOf(id()) === "trigger"
