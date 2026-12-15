@@ -1284,6 +1284,14 @@ function fullScreenMenuItems(): MenuItemConstructorOptions[] {
 
 export type MenuQuitSource = "menu" | "shortcut";
 
+/** Fork: the app's shown name (electron-builder productName). `app.name` stays OpenBot, see src/main/index.ts. */
+const FORK_APP_NAME = "Kartel HQ";
+
+/** A translated menu label with the product name, such as "Quit OpenBot", that names the shown app instead. */
+function forkAppName(label: string): string {
+  return label.replaceAll("OpenBot", FORK_APP_NAME);
+}
+
 let quitConfirmationOpen = false;
 
 function macQuitItem(
@@ -1292,7 +1300,7 @@ function macQuitItem(
   quit: (source: MenuQuitSource) => void,
 ): MenuItemConstructorOptions {
   return {
-    label: translate("menu.quit"),
+    label: forkAppName(translate("menu.quit")),
     accelerator: "Command+Q",
     click: (_item, _window, event) => {
       if (!event.triggeredByAccelerator) return quit("menu");
@@ -1365,7 +1373,7 @@ export function configureApplicationMenu(
             },
           },
           { type: "separator" },
-          { role: "hide" },
+          { role: "hide", label: `Hide ${FORK_APP_NAME}` },
           { role: "hideOthers" },
           { role: "unhide" },
           { type: "separator" },

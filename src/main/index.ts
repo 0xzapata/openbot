@@ -355,6 +355,8 @@ if (commandLineUserDataDirectory) {
     ),
   );
 }
+// Fork: keep the internal name OpenBot. The default data folder and the macOS keychain entry ("OpenBot Safe
+// Storage", which unlocks saved secrets and cookies) follow it; only productName (Kartel HQ) is shown.
 app.setName("OpenBot");
 const systemTimezone =
   serverMode || hostedServer || localServerChild

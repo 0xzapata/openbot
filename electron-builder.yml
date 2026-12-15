@@ -1,5 +1,6 @@
 appId: app.openbot.desktop
-productName: OpenBot
+# Fork: the name that macOS shows (app file, Dock, menu bar). The internal name stays OpenBot (src/main/index.ts).
+productName: Kartel HQ
 copyright: Copyright © 2026 Synthetify Labs spółka z ograniczoną odpowiedzialnością
 protocols:
   - name: OpenBot invitations
