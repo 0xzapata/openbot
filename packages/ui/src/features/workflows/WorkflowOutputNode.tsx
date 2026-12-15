@@ -1,10 +1,11 @@
-import type { AppTranslate } from "@openbot/i18n";
+import type { AppTextKey, AppTranslate } from "@openbot/i18n";
 import { Bell, Button, CircleCheck, FileText, Hash, Play, Send, Skeleton } from "@openbot/ui";
 import { Show, untrack } from "solid-js";
 import { useText } from "../../text";
 import { AnswerProblems } from "./workflow-answer-parts";
 import { resultValue, useBoard, type WfnPortType } from "./workflow-board";
 import { DISCORD_OUTPUT_DEFAULTS, DiscordIcon, DiscordOutputRows } from "./workflow-discord-parts";
+import { EmailIcon, EmailOutputRows, emailOutputDefaults } from "./workflow-email-parts";
 import { GITHUB_OUTPUT_DEFAULTS, GitHubIcon, GitHubOutputRows, useGitHubOutputReady } from "./workflow-github-parts";
 import { NameField } from "./workflow-name-field";
 import {
@@ -14,6 +15,7 @@ import {
   NodeShell,
   NodeToolbar,
   oneOf,
+  RunReason,
   useField,
   useLocked,
   useStepRun,
@@ -23,7 +25,16 @@ import { InputRow, OutputChannelRow, SettingRow, SettingRows, SettingsFoot, Stat
 import { SLACK_OUTPUT_DEFAULTS, SlackIcon, SlackOutputRows } from "./workflow-slack-parts";
 import { TELEGRAM_OUTPUT_DEFAULTS, TelegramIcon, TelegramOutputRows } from "./workflow-telegram-parts";
 
-type OutputTarget = "channel" | "file" | "notify" | "github" | "discord" | "telegram" | "slack" | "chat-channel";
+type OutputTarget =
+  | "channel"
+  | "file"
+  | "notify"
+  | "github"
+  | "discord"
+  | "telegram"
+  | "slack"
+  | "email"
+  | "chat-channel";
 
 const TARGETS = (t: AppTranslate): readonly Choice<OutputTarget>[] => [
   { value: "channel", label: t("workflow.node.place.channel"), icon: () => <Hash aria-hidden="true" /> },
@@ -33,6 +44,7 @@ const TARGETS = (t: AppTranslate): readonly Choice<OutputTarget>[] => [
   { value: "discord", label: t("workflow.output.target.discord"), icon: () => <DiscordIcon /> },
   { value: "telegram", label: t("workflow.output.target.telegram"), icon: () => <TelegramIcon /> },
   { value: "slack", label: t("workflow.output.target.slack"), icon: () => <SlackIcon /> },
+  { value: "email", label: t("workflow.output.target.email"), icon: () => <EmailIcon /> },
 ];
 
 const TARGET_TYPES: readonly OutputTarget[] = [
@@ -43,10 +55,11 @@ const TARGET_TYPES: readonly OutputTarget[] = [
   "discord",
   "telegram",
   "slack",
+  "email",
   "chat-channel",
 ];
 
-const HOST_TARGETS: readonly OutputTarget[] = ["github", "discord", "telegram", "slack"];
+const HOST_TARGETS: readonly OutputTarget[] = ["github", "discord", "telegram", "slack", "email"];
 
 const TARGET_DEFAULTS: Partial<Record<OutputTarget, Record<string, string>>> = {
   github: GITHUB_OUTPUT_DEFAULTS,
@@ -55,7 +68,14 @@ const TARGET_DEFAULTS: Partial<Record<OutputTarget, Record<string, string>>> = {
   slack: SLACK_OUTPUT_DEFAULTS,
 };
 
-const TEXT_ACTIONS: ReadonlySet<string> = new Set(["comment", "review.changes", "issue.create", "reply", "post"]);
+const TEXT_ACTIONS: ReadonlySet<string> = new Set([
+  "comment",
+  "review.changes",
+  "issue.create",
+  "reply",
+  "post",
+  "send",
+]);
 
 const MESSAGE_FORMAT = 2;
 
@@ -89,7 +109,10 @@ export function OutputNode(props: {
     const channel = channels.some((entry) => entry.id === stored) ? stored : channels[0]?.id;
     if (value === "channel" && board.catalogs().places.length === 0 && channel !== undefined)
       return board.setFields(props.id, { target: "chat-channel", channelId: channel });
-    const defaults = TARGET_DEFAULTS[value];
+    const defaults =
+      value === "email"
+        ? emailOutputDefaults(board.catalogs().email ?? [], board.triggersBefore(props.id, "email").length > 0)
+        : TARGET_DEFAULTS[value];
     const fromOther = target() !== value && HOST_TARGETS.includes(target());
     if (!defaults || (board.field(props.id, "action") !== undefined && !fromOther)) return setTarget(value);
     board.setFields(props.id, { target: value, ...defaults });
@@ -119,23 +142,29 @@ export function OutputNode(props: {
   const githubReady = useGitHubOutputReady(() => props.id);
   const isGitHub = () => target() === "github";
   const inputs = () => (HOST_TARGETS.includes(target()) ? TEXT_INPUTS : OUTPUT_INPUTS);
-  const runDisabled = () =>
-    locked() || !inputs().some((type) => board.connected(props.id, "in", type)) || (isGitHub() && !githubReady());
+  const runReason = (): AppTextKey | undefined => {
+    if (locked()) return "workflow.node.reason.locked";
+    if (!inputs().some((type) => board.connected(props.id, "in", type))) return "workflow.node.missingInput";
+    return board.waitsForEarlier(props.id) ? "workflow.node.reason.earlier" : undefined;
+  };
+  const runDisabled = () => runReason() !== undefined || (isGitHub() && !githubReady());
   const shown = () => resultValue(board.shown(props.id));
   return (
     <NodeShell
       action={
-        <Button
-          class="wfn-run"
-          fullWidth
-          loading={run.running()}
-          loadingLabel={t("workflow.node.running")}
-          disabled={runDisabled()}
-          onClick={run.start}
-        >
-          {t("workflow.node.run")}
-          <Play aria-hidden="true" />
-        </Button>
+        <RunReason reason={runReason()}>
+          <Button
+            class="wfn-run"
+            fullWidth
+            loading={run.running()}
+            loadingLabel={t("workflow.node.running")}
+            disabled={runDisabled()}
+            onClick={run.start}
+          >
+            {t("workflow.node.run")}
+            <Play aria-hidden="true" />
+          </Button>
+        </RunReason>
       }
       id={props.id}
       label={t("workflow.output.title")}
@@ -195,6 +224,9 @@ export function OutputNode(props: {
         </Show>
         <Show when={target() === "slack"}>
           <SlackOutputRows id={props.id} locked={locked()} />
+        </Show>
+        <Show when={target() === "email"}>
+          <EmailOutputRows id={props.id} locked={locked()} />
         </Show>
       </SettingRows>
       <Show when={messageShown()}>

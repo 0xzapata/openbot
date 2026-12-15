@@ -2,15 +2,15 @@ import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { StackActions } from "expo-router/react-navigation";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import Pin from "lucide-react-native/icons/pin";
-import PinOff from "lucide-react-native/icons/pin-off";
 import { useRef } from "react";
 import { Pressable, View } from "react-native";
 import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useCSSVariable } from "uniwind";
 import { SettingsContent, SettingsRow, SettingsSection } from "@/features/settings/components/settings-content";
+import { LoadFailedView, UnavailableView } from "@/shared/components/states/state-views";
 import { useText } from "@/shared/lib/text";
 import { END_X } from "@/shared/lib/text-direction";
+import { Pin, PinOff } from "@/shared/ui/icons";
 import { reportTeamResult } from "../components/chat-message-actions";
 import { type PinnedMessageRow, useMessagePins, usePinnedMessageRows } from "../components/use-message-pins";
 
@@ -148,19 +148,17 @@ export function PinnedMessagesScreen() {
         <Typography.Paragraph align="center" className="text-text-secondary">
           {t("common.loading")}
         </Typography.Paragraph>
-      ) : pins.failed || !pins.enabled ? (
-        <>
-          <Typography.Paragraph accessibilityRole="alert" className="px-4 text-danger-text">
-            {t("mobile.chat.pins.loadFailed")}
-          </Typography.Paragraph>
-          {pins.enabled ? (
-            <SettingsSection>
-              <SettingsRow disclosure={false} onPress={pins.refresh}>
-                <Typography>{t("common.tryAgain")}</Typography>
-              </SettingsRow>
-            </SettingsSection>
-          ) : null}
-        </>
+      ) : pins.unavailable === "update" ? (
+        <UnavailableView cause="update" message={t("mobile.chat.pins.unsupported")} />
+      ) : pins.unavailable === "offline" ? (
+        <UnavailableView cause="offline" />
+      ) : pins.failed ? (
+        <LoadFailedView
+          title={t("mobile.chat.pins.loadFailed")}
+          error={pins.error}
+          onRetry={pins.refresh}
+          retrying={pins.retrying}
+        />
       ) : (
         <View className="items-center gap-1 px-8 py-12">
           <View className="mb-2 size-12 items-center justify-center rounded-full bg-grouped">

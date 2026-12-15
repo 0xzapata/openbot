@@ -4,22 +4,18 @@ import { GlassView } from "expo-glass-effect";
 import { router } from "expo-router";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import ChevronUp from "lucide-react-native/icons/chevron-up";
-import Clock from "lucide-react-native/icons/clock";
-import CornerDownRight from "lucide-react-native/icons/corner-down-right";
-import GitBranch from "lucide-react-native/icons/git-branch";
-import Pencil from "lucide-react-native/icons/pencil";
-import Trash2 from "lucide-react-native/icons/trash";
 import { memo, type ReactNode, useState } from "react";
-import { Alert, Pressable, View, type ViewStyle } from "react-native";
+import { Pressable, View, type ViewStyle } from "react-native";
 import Animated, { cubicBezier } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 import { PLAN_LIMIT_RESET_FORMAT, planLimitResetDate } from "@/features/servers/model/plan-limits";
 import { haptics } from "@/shared/lib/haptics";
 import { useReducedMotion } from "@/shared/lib/motion";
+import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { type MobileText, useText } from "@/shared/lib/text";
 import { lineDirectionStyle, MIRROR_IN_RTL } from "@/shared/lib/text-direction";
+import { ChevronUp, Clock, CornerDownRight, GitBranch, Pencil, Trash2 } from "@/shared/ui/icons";
 import type { QueuedUpload } from "../context/queued-messages-context";
 import { queuedMessageLocks, queuedMessagePreview } from "../model/queued-message-view";
 import { ChatGlassButton } from "./chat-glass-icon-button";
@@ -243,7 +239,7 @@ function ChatQueueCard({
             accessibilityLabel={t("mobile.chat.queue.deleteNext")}
             disabled={locked}
             onPress={() =>
-              Alert.alert(t("mobile.chat.queue.deleteTitle"), t("mobile.chat.queue.deleteMessage"), [
+              showConfirmSheet(t("mobile.chat.queue.deleteTitle"), t("mobile.chat.queue.deleteMessage"), [
                 { text: t("mobile.chat.queue.keep"), style: "cancel" },
                 { text: t("common.delete"), style: "destructive", onPress: () => next && finish(queue.remove(next)) },
               ])
@@ -281,7 +277,7 @@ function ChatQueueCard({
 
 function usageLimitLabel(limit: { resetsAt: number | null }, { t, format }: MobileText): string {
   const date = planLimitResetDate(limit);
-  return date && date.getTime() > Date.now()
+  return date
     ? t("mobile.chat.queue.usageLimitResets", { time: format.date(date, PLAN_LIMIT_RESET_FORMAT) })
     : t("mobile.chat.queue.usageLimit");
 }

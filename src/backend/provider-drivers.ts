@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -172,6 +172,7 @@ import {
 } from "./protocol";
 import { checkAnthropicApiKey, checkGeminiApiKey } from "./provider-api-key-checks";
 import { type ProviderClientOperationError, providerCall, providerFailure } from "./provider-client-effects";
+import { windowsPowerShellPathEnv } from "./windows-powershell-path";
 
 interface ProviderCliCommand {
   readonly argv: readonly string[];
@@ -180,6 +181,7 @@ interface ProviderCliCommand {
   readonly closeInput?: true;
   readonly acpLogout?: true | AcpExtensionMethod;
   readonly pageByOpenBotOn?: readonly NodeJS.Platform[];
+  readonly pageFromAppServerOn?: readonly NodeJS.Platform[];
   readonly failureText?: (output: string) => string | null;
 }
 
@@ -339,6 +341,7 @@ function antigravityKeyOptions(context: ProviderClientContext, agentEnvironment:
       importAntigravityToken(antigravityAppDataDir({ ...process.env, ...account }));
       const saved = savedKey();
       return {
+        ...windowsPowerShellPathEnv(process.env),
         ...(agentEnvironment ? context.agentEnvironment?.() : {}),
         ...account,
         ...(saved ? { GEMINI_API_KEY: saved } : {}),
@@ -518,6 +521,11 @@ const MISTRAL_ENV: Readonly<Record<string, string>> = {
   VIBE_EXPERIMENTAL_ENABLE_MODEL_CATALOG: "true",
 };
 
+const MISTRAL_SIGN_IN_ON_OTHER_DEVICE_ENV: Readonly<Record<string, string>> = {
+  ...MISTRAL_ENV,
+  VIBE_CLI_OIDC_FLOW: "device",
+};
+
 const MISTRAL_ARGV: readonly string[] = [];
 
 export interface ProviderClientContext {
@@ -546,6 +554,7 @@ export interface ProviderClientContext {
   readonly customAgents?: CustomAgentSource;
   readonly promptCacheTtl?: () => PromptCacheTtl;
   readonly claudeUserSetup?: () => boolean;
+  readonly promptSuggestions?: () => boolean;
   readonly launchProcess?: ProcessLaunch;
   readonly waitsForPerson?: (threadId: string, turnId: string) => boolean;
   readonly claudeCompactWindow?: () => number | null;
@@ -653,6 +662,7 @@ export interface BuiltInProviderDriver {
   signIn: ProviderSignIn;
   signInFiles?(): readonly string[];
   rechecksFirstSignInFailure?: boolean;
+  hasSavedSignIn?(): boolean;
   codeSignIn?: ProviderCodeSignIn;
   accounts?: ProviderAccountSupport;
   signOut?: ProviderCliCommand;
@@ -841,7 +851,12 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
     codeSignIn: { kind: "codex-device" },
     accounts: {
       homeVariable: "CODEX_HOME",
-      signIn: { argv: ["login"], env: () => ({}), timeoutMs: CLI_LOGIN_TIMEOUT_MS },
+      signIn: {
+        argv: ["login"],
+        env: () => ({}),
+        timeoutMs: CLI_LOGIN_TIMEOUT_MS,
+        pageFromAppServerOn: ["win32"],
+      },
       codeSignIn: {
         flow: "device",
         command: { argv: ["login", "--device-auth"], env: () => ({}), timeoutMs: CLI_LOGIN_TIMEOUT_MS },
@@ -922,6 +937,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
         context.launchProcess,
         context.waitsForPerson,
         claudeUserSetupDirectory(context),
+        context.promptSuggestions,
       ),
     authState: (account) => ({ kind: "claude", email: account?.email ?? null }),
     validateAccount: () => undefined,
@@ -1124,6 +1140,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
     id: "antigravity",
     signIn: ANTIGRAVITY_SIGN_IN,
     rechecksFirstSignInFailure: true,
+    hasSavedSignIn: () => existsSync(join(antigravityAppDataDir(process.env), ANTIGRAVITY_TOKEN_FILE)),
     codeSignIn: { kind: "cli", flow: "paste", command: ANTIGRAVITY_CODE_SIGN_IN },
     accounts: {
       homeVariable: "GEMINI_HOME",
@@ -1499,7 +1516,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
       kind: "acp-delegated",
       methodId: "browser-auth-delegated",
       argv: MISTRAL_ARGV,
-      env: MISTRAL_ENV,
+      env: MISTRAL_SIGN_IN_ON_OTHER_DEVICE_ENV,
       timeoutMs: CLI_LOGIN_TIMEOUT_MS,
     },
     signOut: { argv: MISTRAL_ARGV, env: () => ({ ...MISTRAL_ENV }), timeoutMs: 30_000, acpLogout: "_auth/signOut" },

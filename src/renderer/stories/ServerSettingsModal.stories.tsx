@@ -141,8 +141,8 @@ export const LocalOnline: Story = {
   },
 };
 
-export const ExperimentalEmail: Story = {
-  args: { initialSection: "experimental", email: desktopEmailHost(localServer.id) },
+export const EmailSetting: Story = {
+  args: { initialSection: "general", email: desktopEmailHost(localServer.id) },
 };
 
 export const ActionError: Story = {
@@ -697,4 +697,8 @@ export const OwnerTransferIncoming: Story = {
       <Toaster />
     </>
   ),
+};
+
+export const Personality: Story = {
+  args: { initialSection: "personality", hostPersonality: {}, hostSharedInstructions: {} },
 };

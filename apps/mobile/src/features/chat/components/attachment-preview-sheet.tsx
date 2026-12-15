@@ -1,14 +1,13 @@
 import { Image } from "expo-image";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import type { LucideIcon } from "lucide-react-native";
-import X from "lucide-react-native/icons/x";
 import { useRef } from "react";
 import { FlatList, Modal, Platform, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptics } from "@/shared/lib/haptics";
 import { useText } from "@/shared/lib/text";
 import { useLiquidGlass } from "@/shared/lib/use-liquid-glass";
+import { type OpenBotIcon, X } from "@/shared/ui/icons";
 import { ChatGlassButton, ChatGlassIconButton, ChatGlassLabel } from "./chat-glass-icon-button";
 
 const GLASS_FALLBACK = "rgba(255, 255, 255, 0.14)";
@@ -23,7 +22,7 @@ export interface AttachmentPreview {
 
 export interface AttachmentPreviewAction {
   label: string;
-  icon?: LucideIcon;
+  icon?: OpenBotIcon;
   onPress: () => void;
   variant?: "secondary" | "danger-soft";
   disabled?: boolean;
@@ -123,7 +122,7 @@ export function AttachmentPreviewSheet({
               <X size={22} color="white" />
             </ChatGlassIconButton>
             <View className="flex-1 gap-0.5">
-              <Typography.Paragraph numberOfLines={1} className="font-semibold text-white">
+              <Typography.Paragraph numberOfLines={1} ellipsizeMode="middle" className="font-semibold text-white">
                 {current.name}
               </Typography.Paragraph>
               <Typography.Paragraph type="body-sm" className="text-white/60">

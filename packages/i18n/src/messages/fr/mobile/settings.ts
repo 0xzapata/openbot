@@ -66,8 +66,7 @@ export const messages = {
   "mobile.settings.sessions.title": "Appareils connectés",
   "mobile.settings.sessions.loading": "Chargement des sessions…",
   "mobile.settings.sessions.refresh": "Actualiser les sessions",
-  "mobile.settings.sessions.updateFailed":
-    "Impossible de mettre à jour les sessions du compte. Actualisez et réessayez.",
+  "mobile.settings.sessions.loadFailed": "Impossible de charger les appareils connectés.",
   "mobile.settings.sessions.empty": "Aucune session de compte active.",
   "mobile.settings.sessions.row": "{kind} · Dernière activité le {date}",
   "mobile.settings.sessions.rowCurrent": "{kind} · Dernière activité le {date} · Cet appareil",
@@ -76,8 +75,11 @@ export const messages = {
   "mobile.settings.sessions.disconnectBody":
     "Cela met aussi fin aux connexions distantes actives du compte. L’appareil pourra se reconnecter.",
   "mobile.settings.sessions.disconnect": "Déconnecter",
+  "mobile.settings.sessions.disconnectFailed": "Impossible de déconnecter l’appareil.",
   "mobile.settings.dictation.footer":
     "La langue que vous parlez à la reconnaissance du téléphone, dans une conversation vocale et en dictée. « Automatique » utilise la langue du clavier avec lequel vous écrivez, sinon la première langue des réglages de votre téléphone qu’elle prend en charge.",
+  "mobile.settings.dictation.serviceFooter":
+    "La langue que vous parlez, dans une conversation vocale et en dictée. Avec « Automatique », le service vocal détecte la langue.",
   "mobile.settings.dictation.automatic": "Automatique",
   "mobile.settings.appearance.title": "Apparence",
   "mobile.settings.appearance.footer": "« Système » suit l’apparence de votre appareil.",
@@ -117,7 +119,7 @@ export const messages = {
   "mobile.settings.appearance.messageColorSaturation": "Saturation",
   "mobile.settings.appearance.messageColorLightness": "Luminosité",
   "mobile.settings.appearance.messageColorFooter":
-    "Avec Couleur de l’agent, vos messages dans une discussion avec un agent prennent la couleur de cet agent. Avec Couleur personnalisée, vos messages dans toutes les discussions prennent la couleur choisie. La couleur du texte change pour rester lisible.",
+    "Avec Couleur de l’agent, vos messages dans une discussion avec un agent prennent la couleur de cet agent. Avec Couleur personnalisée, vos messages dans toutes les discussions prennent la couleur choisie. La couleur personnalisée est la couleur de discussion de votre compte : vos autres appareils et les personnes de vos serveurs la voient aussi. La couleur du texte change pour rester lisible.",
   "mobile.settings.appearance.bubbleStyle": "Style des bulles",
   "mobile.settings.appearance.bubbleStyleSolid": "Plein",
   "mobile.settings.appearance.bubbleStyleTint": "Teinte",
@@ -284,7 +286,6 @@ export const messages = {
   "mobile.settings.notificationRules.channels": "Canaux",
   "mobile.settings.notificationRules.offline": "Hors ligne",
   "mobile.settings.notificationRules.loadFailed": "Impossible de charger les réglages de notifications de {server}.",
-  "mobile.settings.notificationRules.retry": "Réessayer",
   "mobile.settings.notificationRules.devicesTitle": "Entre appareils",
   "mobile.settings.notificationRules.awayOnly": "Envoyer sur mon téléphone seulement en mon absence",
   "mobile.settings.notificationRules.awayOnlyHint":
@@ -447,6 +448,7 @@ export const messages = {
   "mobile.settings.voice.unavailable":
     "Cette version de l’app ne peut pas lire les réponses à voix haute. Mettez l’app à jour pour la conversation vocale.",
   "mobile.settings.voice.removeFailed": "Suppression impossible. Réessayez.",
+  "mobile.settings.voice.models.chooseFailed": "Impossible de passer à ce modèle. Réessayez.",
   "mobile.settings.voice.engine.title": "Voix des réponses",
   "mobile.settings.voice.engine.supertonic": "Supertonic 3",
   "mobile.settings.voice.supertonic.title": "Supertonic 3",
@@ -518,6 +520,8 @@ export const messages = {
   "mobile.settings.voice.languages.title": "Langues préférées",
   "mobile.settings.voice.languages.rowFooter":
     "Les modèles qui connaissent bien ces langues s’affichent en premier sur les pages des modèles, comme suggestions.",
+  "mobile.settings.voice.languages.rowFooterDictation":
+    "Les modèles qui connaissent bien ces langues s’affichent en premier sur les pages des modèles, comme suggestions. Pour choisir la langue que vous parlez, utilisez « Langue de dictée ».",
   "mobile.settings.voice.languages.search": "Rechercher des langues",
   "mobile.settings.voice.languages.chosen": "Vos langues",
   "mobile.settings.voice.languages.all": "Toutes les langues",
@@ -640,14 +644,9 @@ export const messages = {
   "mobile.settings.voice.server.removeFailed": "Impossible de retirer le serveur vocal.",
   "mobile.settings.voice.elevenLabs.recognitionFooter":
     "OpenBot envoie votre voix en continu à ElevenLabs avec un jeton à usage unique, et ElevenLabs le facture sur votre compte. La clé reste sur ce téléphone.",
-  "mobile.settings.agents.title": "Agents",
-  "mobile.settings.agents.serversFooter":
-    "Choisissez un serveur. Seuls les serveurs dont vous êtes propriétaire ou administrateur s’affichent ici.",
   "mobile.settings.agents.offline": "Connectez-vous à ce serveur pour modifier les réglages de ses agents.",
   "mobile.settings.agents.loadFailed": "Impossible de lire les agents.",
   "mobile.settings.agents.defaults": "Valeurs par défaut",
-  "mobile.settings.agents.defaultsFooter": "Les agents suivent ces valeurs, sauf si vous les modifiez pour un agent.",
-  "mobile.settings.agents.value": "Par défaut : {value}",
   "mobile.settings.agents.on": "Activé",
   "mobile.settings.agents.off": "Désactivé",
   "mobile.settings.agents.count": "Activé pour {on} sur {total}",
@@ -767,7 +766,7 @@ export const messages = {
   "mobile.settings.invite.unavailable": "Les liens d’invitation ne sont pas disponibles sur ce serveur de comptes.",
   "mobile.settings.voice.cues.title": "Sons de début et de fin",
   "mobile.settings.voice.cues.footer":
-    "Joue un son court quand une conversation vocale commence et quand elle se termine.",
+    "Joue un son court quand une conversation vocale commence, quand elle se termine et chaque fois que c'est à vous de parler.",
   "mobile.settings.voice.profile.title": "Seulement ma voix",
   "mobile.settings.voice.profile.on": "Activé",
   "mobile.settings.voice.profile.off": "Désactivé",

@@ -9,12 +9,8 @@ import {
 import { router } from "expo-router";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import ChevronRight from "lucide-react-native/icons/chevron-right";
-import Ellipsis from "lucide-react-native/icons/ellipsis";
-import Folder from "lucide-react-native/icons/folder";
-import FolderOpen from "lucide-react-native/icons/folder-open";
 import { memo, useRef, useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import Animated, { cubicBezier } from "react-native-reanimated";
 import { showFailureAlert } from "@/features/analytics/failure-reports";
 import {
@@ -25,9 +21,11 @@ import { showsOnline } from "@/features/workspace/model/server-status";
 import { type MenuAction, MenuView } from "@/shared/components/menu-view";
 import { haptics } from "@/shared/lib/haptics";
 import { useReducedMotion } from "@/shared/lib/motion";
+import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
 import { END_X, MIRROR_IN_RTL } from "@/shared/lib/text-direction";
 import { typeScale } from "@/shared/lib/type-scale";
+import { ChevronRight, Ellipsis, Folder, FolderOpen } from "@/shared/ui/icons";
 
 const OPEN_ROTATION = `${90 * END_X}deg`;
 
@@ -102,7 +100,6 @@ export const SidebarSectionHeader = memo(function SidebarSectionHeader({
       await workspace().mutateSidebarLayout(serverId, action);
       void (action.type === "move" || action.type === "nest" ? haptics.selection() : haptics.notification("success"));
     } catch (error) {
-      void haptics.notification("error");
       const text = currentText();
       showFailureAlert(
         error,
@@ -230,7 +227,7 @@ export const SidebarSectionHeader = memo(function SidebarSectionHeader({
               router.push({ pathname: "/section-form", params: { serverId, parentId: id } });
             }
             if (action === "delete")
-              Alert.alert(t("mobile.agent.section.deleteTitle", { name }), t("mobile.agent.section.deleteBody"), [
+              showConfirmSheet(t("mobile.agent.section.deleteTitle", { name }), t("mobile.agent.section.deleteBody"), [
                 { text: t("common.cancel"), style: "cancel" },
                 {
                   text: t("common.delete"),

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { type BigIntStats, constants, realpath as realpathByPathParts } from "node:fs";
 import {
   copyFile,
   type FileHandle,
@@ -243,7 +243,9 @@ export class AttachmentFiles {
               name,
               copied.size,
               targetPath,
-              yield* sha256File(targetPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
+              yield* sha256File(targetPath, copied.size).pipe(
+                Effect.mapError((error) => attachmentFailure(error.cause)),
+              ),
               yield* heifSafeFileMimeType(name, targetPath),
             ),
             createdAt: new Date().toISOString(),
@@ -350,7 +352,9 @@ export class AttachmentFiles {
               name,
               copied.size,
               join(finalRoot, name),
-              yield* sha256File(targetPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
+              yield* sha256File(targetPath, copied.size).pipe(
+                Effect.mapError((error) => attachmentFailure(error.cause)),
+              ),
               yield* heifSafeFileMimeType(name, targetPath),
             ),
           );
@@ -417,7 +421,7 @@ export class AttachmentFiles {
       const id = randomUUID();
       const name = uniqueName(sanitizeName(source.path), usedNames);
       const generatedRoot = join(this.#transfersRoot, "generated", id);
-      return { id, name, source, generatedRoot, targetPath: join(generatedRoot, name) };
+      return { id, name, source, generatedRoot, targetPath: join(generatedRoot, fileNameOutsideAsarArchives(name)) };
     });
 
     let completed = false;
@@ -440,7 +444,9 @@ export class AttachmentFiles {
               entry.name,
               copied.size,
               entry.targetPath,
-              yield* sha256File(entry.targetPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
+              yield* sha256File(entry.targetPath, copied.size).pipe(
+                Effect.mapError((error) => attachmentFailure(error.cause)),
+              ),
             ),
             ...(input.ownerAgentId ? { ownerAgentId: input.ownerAgentId } : {}),
             ...(input.ownerThreadId !== undefined ? { ownerThreadId: input.ownerThreadId } : {}),
@@ -514,7 +520,7 @@ export class AttachmentFiles {
             name,
             stored.size,
             targetPath,
-            yield* sha256File(targetPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
+            yield* sha256File(targetPath, stored.size).pipe(Effect.mapError((error) => attachmentFailure(error.cause))),
             input.mimeType,
           ),
           ...(input.ownerAgentId ? { ownerAgentId: input.ownerAgentId } : {}),
@@ -555,6 +561,35 @@ export class AttachmentFiles {
   }).bind(this);
 }
 
+const VERIFIED_FILES_LIMIT = 4096;
+const VERIFIED_FILE_SETTLED_MS = 2_000n;
+const verifiedFiles = new Set<string>();
+
+function fileFingerprint(path: string, sha256: string, metadata: BigIntStats): string {
+  return JSON.stringify([
+    path,
+    sha256,
+    String(metadata.dev),
+    String(metadata.ino),
+    String(metadata.size),
+    String(metadata.mtimeNs),
+    String(metadata.ctimeNs),
+  ]);
+}
+
+function isSettled(metadata: BigIntStats): boolean {
+  const changedMs = (metadata.mtimeNs > metadata.ctimeNs ? metadata.mtimeNs : metadata.ctimeNs) / 1_000_000n;
+  return BigInt(Date.now()) - changedMs > VERIFIED_FILE_SETTLED_MS;
+}
+
+function rememberVerifiedFile(fingerprint: string): void {
+  verifiedFiles.add(fingerprint);
+  for (const oldest of verifiedFiles) {
+    if (verifiedFiles.size <= VERIFIED_FILES_LIMIT) break;
+    verifiedFiles.delete(oldest);
+  }
+}
+
 const resolveManagedAttachmentEffect = Effect.fn("Attachments.resolveManagedAttachment")(
   function* (
     root: string,
@@ -565,13 +600,18 @@ const resolveManagedAttachmentEffect = Effect.fn("Attachments.resolveManagedAtta
         Promise.all([realpath(root), realpath(attachment.path)]),
       );
       if (!isWithin(canonicalRoot, canonicalPath)) return null;
-      const metadata = yield* attachmentCall(() => stat(canonicalPath));
-      if (!metadata.isFile() || metadata.size !== attachment.size) return null;
-      if (
-        (yield* sha256File(canonicalPath).pipe(Effect.mapError((error) => attachmentFailure(error.cause)))) !==
-        attachment.sha256
-      )
-        return null;
+      const metadata = yield* attachmentCall(() => stat(canonicalPath, { bigint: true }));
+      if (!metadata.isFile() || metadata.size !== BigInt(attachment.size)) return null;
+      const fingerprint = fileFingerprint(canonicalPath, attachment.sha256, metadata);
+      if (!verifiedFiles.has(fingerprint)) {
+        if (
+          (yield* sha256File(canonicalPath, attachment.size).pipe(
+            Effect.mapError((error) => attachmentFailure(error.cause)),
+          )) !== attachment.sha256
+        )
+          return null;
+        if (isSettled(metadata)) rememberVerifiedFile(fingerprint);
+      }
       return { path: canonicalPath, mimeType: attachment.mimeType, name: attachment.name };
     } catch {
       return null;
@@ -650,10 +690,19 @@ const retryHeldFile = Effect.fn("Attachments.retryHeldFile")(function* (
   }
 });
 
+function realpathWithoutNativeResolver(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    realpathByPathParts(path, (error, resolved) => (error ? reject(error) : resolve(resolved)));
+  });
+}
+
 const inspectSourceEffect = Effect.fn("Attachments.inspectSource")(function* (
   sourcePath: string,
 ): Effect.fn.Return<{ path: string; size: number }, AttachmentOperationError> {
-  const path = yield* attachmentCall(() => realpath(sourcePath));
+  const path = yield* attachmentCall(() => realpath(sourcePath)).pipe(
+    Effect.catch(() => attachmentCall(() => realpathWithoutNativeResolver(sourcePath))),
+    Effect.orElseSucceed(() => sourcePath),
+  );
   const metadata = yield* attachmentCall(() => stat(path));
   if (!metadata.isFile())
     return yield* attachmentFailure(
@@ -686,6 +735,10 @@ function safeArchiveSegment(value: string): string {
       .replace(/^\.+/, "")
       .slice(0, 120) || "item"
   );
+}
+
+function fileNameOutsideAsarArchives(name: string): string {
+  return extname(name).toLowerCase() === ".asar" ? `${name}_` : name;
 }
 
 function uniqueName(name: string, used: Set<string>): string {

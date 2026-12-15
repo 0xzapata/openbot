@@ -83,6 +83,7 @@ export const messages = {
   "error.team.agentHideUnsupported": "Le masquage d’agents n’est pas pris en charge par cette connexion.",
   "error.team.agentColorsUnsupported": "Les couleurs d’agents ne sont pas prises en charge par cette connexion.",
   "error.team.agentVoicesUnsupported": "Les voix d’agents ne sont pas prises en charge par cette connexion.",
+  "error.team.voiceAudioUnsupported": "Cette connexion ne peut pas envoyer d’enregistrements vocaux aux modèles.",
   "error.team.chatColorsUnsupported": "Les couleurs de discussion ne sont pas prises en charge par cette connexion.",
   "error.team.routineRunPlaceUnsupported": "Cette connexion ne peut pas changer l’endroit où une routine s’exécute.",
   "error.team.routinePauseReasonsUnsupported": "Cette connexion ne peut pas montrer pourquoi une routine est en pause.",
@@ -91,6 +92,8 @@ export const messages = {
     "Cette connexion ne peut pas enregistrer les routines qui s’exécutent une fois.",
   "error.team.routineRunCommandUnsupported":
     "Cette connexion ne peut pas fournir la commande d’exécution d’une routine.",
+  "error.team.routineCalendarUnsupported": "Cette connexion ne peut pas charger le planning des routines.",
+  "error.team.routineCalendarInvalid": "La demande du planning des routines n’est pas valide.",
   "error.team.threadQueueUnsupported": "Cette connexion ne peut pas afficher la file d’attente d’un fil annexe.",
   "error.team.threadRequestsUnsupported":
     "Cette connexion ne peut pas afficher les demandes d’un fil annexe aux autres agents.",
@@ -111,6 +114,7 @@ export const messages = {
   "error.team.libraryFoldersUnsupported":
     "Les dossiers de la Bibliothèque ne sont pas pris en charge par cette connexion.",
   "error.team.dashboardUnsupported": "Cette connexion ne prend pas en charge le Tableau de bord.",
+  "error.team.dashboardPagesUnsupported": "Cette connexion ne prend pas en charge les pages du Tableau de bord.",
   "error.team.workflowFoldersUnsupported": "Cette connexion ne prend pas en charge les dossiers de workflows.",
   "error.team.agentNotificationLevelsUnsupported":
     "Ce serveur ne peut pas garder votre propre niveau de notifications pour chaque agent. Mettez à jour OpenBot sur l’ordinateur qui l’exécute.",
@@ -134,6 +138,11 @@ export const messages = {
   "error.team.sideQuestionUnsupported": "Les questions annexes ne sont pas prises en charge par cette connexion.",
   "error.team.liveVoiceUnsupported":
     "Ce serveur ne prend pas en charge la voix en direct Codex. Mettez à jour OpenBot sur l’ordinateur qui l’exécute.",
+  "error.team.geminiLiveVoiceUnsupported":
+    "Ce serveur ne prend pas en charge la voix en direct Gemini. Mettez à jour OpenBot sur l’ordinateur qui l’exécute.",
+  "error.team.clientComputerUnsupported":
+    "Ce serveur ne prend pas en charge les ordinateurs partagés. Mettez à jour OpenBot sur l’ordinateur qui l’exécute.",
+  "error.team.clientComputerCommandUnknown": "L’agent n’attend plus cette action sur votre ordinateur.",
   "error.team.routineFlowsUnsupported":
     "Ce serveur ne prend pas en charge les flux de routines. Mettez à jour OpenBot sur l’ordinateur qui l’exécute.",
   "error.team.routineCanvasTooLarge":
@@ -177,9 +186,14 @@ export const messages = {
     "Cette connexion ne prend pas en charge la taille de compactage de ce fournisseur.",
   "error.team.cacheExpiryCompactionUnsupported":
     "Cette connexion ne prend pas en charge le compactage avant l’expiration du cache.",
+  "error.team.promptSuggestionsUnsupported":
+    "Cette connexion ne prend pas en charge les suggestions de message suivant.",
   "error.team.mediaApprovalCreditsUnsupported":
     "Cette connexion ne prend pas en charge le seuil d’approbation des crédits.",
   "error.team.mediaApprovalCreditsInvalid": "Saisissez un nombre entier de crédits entre 0 et 100 000.",
+  "error.team.googleAppsUsageUnsupported": "Cette connexion ne prend pas en charge l'utilisation des apps Google.",
+  "error.team.googleAppsLimitInvalid":
+    "Saisissez un nombre entier de crédits entre 0 et 100 000, ou désactivez la limite.",
   "error.team.providerEnvironmentUnsupported": "Cette connexion ne prend pas en charge les variables de fournisseur.",
   "error.team.modelVisibilityUnsupported": "Cette connexion ne prend pas en charge la liste des modèles.",
   "error.team.providerDefaultUnsupported": "Cette connexion ne prend pas en charge le fournisseur par défaut.",
@@ -236,6 +250,8 @@ export const messages = {
   "error.team.signInRelayUsed": "Cette connexion a déjà été envoyée.",
   "error.team.signInRelayMismatch": "Cette adresse ne vient pas de cette connexion.",
   "error.team.signInRelayLinkUnknown": "Aucun agent de ce serveur n’a affiché ce lien de connexion.",
+  "error.team.hostSharedInstructionsUnsupported":
+    "Cette connexion ne prend pas en charge À propos de moi et les règles.",
   "error.team.hostPersonalityUnsupported": "Cette connexion ne prend pas en charge la personnalité du serveur.",
   "error.team.agentWaitsUnsupported": "Cette connexion ne prend pas en charge les attentes ouvertes.",
   "error.team.pendingApprovalUnsupported": "Cette connexion ne permet pas de lire une approbation complète.",

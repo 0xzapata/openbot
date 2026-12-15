@@ -5,11 +5,13 @@ import {
   agentFastModeSettings,
   agentSpeed,
   type BrowserComputerSharing,
+  type ComputerAccessSetting,
   decodeAgentAdminSettings,
   decodeAgentBackupModelSettings,
   decodeAgentBrowserProfile,
   decodeAgentBuiltinMemorySettings,
   decodeAgentDefaultsOverview,
+  decodeAgentMemorySourceSettings,
   decodeAgentPlanCardSettings,
   decodeAgentSpeedSettings,
   decodeBrowserComputerSharing,
@@ -17,6 +19,7 @@ import {
   decodeBrowserProfileSummary,
   decodeBrowserProxyList,
   decodeBrowserProxySummary,
+  decodeComputerAccessSetting,
   decodeHostAddedAgent,
   decodeHostAgentTemplatePreview,
   decodeHostAgentTemplatePublication,
@@ -37,6 +40,7 @@ import {
   parseUpdateAgentDefaultsInput,
   parseUpdateAgentFastModeInput,
   parseUpdateAgentHostSettingsInput,
+  parseUpdateAgentMemorySourceInput,
   parseUpdateAgentNewChatInput,
   parseUpdateAgentPlanCardInput,
   parseUpdateBrowserProfileInput,
@@ -61,6 +65,10 @@ import {
   AGENT_HOST_SETTINGS_ROUTES,
 } from "@openbot/contracts/team-protocol/agent-host-settings-v1";
 import { AGENT_INSTALL_CAPABILITY, AGENT_INSTALL_ROUTES } from "@openbot/contracts/team-protocol/agent-install-v1";
+import {
+  AGENT_MEMORY_SOURCE_CAPABILITY,
+  AGENT_MEMORY_SOURCE_ROUTES,
+} from "@openbot/contracts/team-protocol/agent-memory-source-v1";
 import { AGENT_NEW_CHAT_CAPABILITY, AGENT_NEW_CHAT_ROUTES } from "@openbot/contracts/team-protocol/agent-new-chat-v1";
 import {
   AGENT_PLAN_CARD_CAPABILITY,
@@ -121,6 +129,8 @@ interface AgentAdminRemoteServers {
   supportsCapability(serverId: string, capability: TeamCurrentCapability): boolean;
   browserComputerSharing(serverId: string): BrowserComputerSharing | null;
   setBrowserComputerSharing(serverId: string, sharing: boolean): Effect.Effect<void, RemoteWorkflowError>;
+  computerAccess(serverId: string): ComputerAccessSetting | null;
+  setComputerAccess(serverId: string, setting: ComputerAccessSetting): Effect.Effect<void, RemoteWorkflowError>;
   request<T>(
     serverId: string,
     path: string,
@@ -236,6 +246,14 @@ export function agentAdminIpcHandlers({
         local: (input) => runCauseEffect(hostSettings.updateBuiltinMemory(input)),
         remote: (input, serverId) => remoteBuiltinMemory(serverId, AGENT_BUILTIN_MEMORY_ROUTES.update, input),
       }),
+      getAgentMemorySource: scopedHandler((value) => requireString(value, "agentId"), {
+        local: (agentId) => hostSettings.readMemorySource(agentId),
+        remote: (agentId, serverId) => remoteMemorySource(serverId, AGENT_MEMORY_SOURCE_ROUTES.settings, { agentId }),
+      }),
+      updateAgentMemorySource: scopedHandler(parseUpdateAgentMemorySourceInput, {
+        local: (input) => runCauseEffect(hostSettings.updateMemorySource(input)),
+        remote: (input, serverId) => remoteMemorySource(serverId, AGENT_MEMORY_SOURCE_ROUTES.update, input),
+      }),
       getAgentFastMode: scopedHandler((value) => requireString(value, "agentId"), {
         local: (agentId) => hostSettings.readFastMode(agentId),
         remote: (agentId, serverId) => remoteFastMode(serverId, { agentId }),
@@ -319,6 +337,16 @@ export function agentAdminIpcHandlers({
           throw new Error(sourceText("error.team.agentSettingsUnsupported"));
         },
         remote: ({ sharing }, serverId) => runCauseEffect(remoteServers.setBrowserComputerSharing(serverId, sharing)),
+      }),
+      getComputerAccess: scopedQueryHandler({
+        local: () => null,
+        remote: (serverId) => remoteServers.computerAccess(serverId),
+      }),
+      setComputerAccess: scopedHandler(decodeComputerAccessSetting, {
+        local: () => {
+          throw new Error(sourceText("error.team.agentSettingsUnsupported"));
+        },
+        remote: (setting, serverId) => runCauseEffect(remoteServers.setComputerAccess(serverId, setting)),
       }),
       listBrowserTabProfiles: scopedQueryHandler({
         local: () => browserProfiles.tabProfiles(),
@@ -463,6 +491,14 @@ export function agentAdminIpcHandlers({
       throw new Error(sourceText("error.team.agentSettingsUnsupported"));
     return runCauseEffect(
       remoteServers.request(serverId, path, decodeAgentBuiltinMemorySettings, { method: "POST", body }),
+    );
+  }
+
+  function remoteMemorySource(serverId: string, path: string, body: unknown) {
+    if (!remoteServers.supportsCapability(serverId, AGENT_MEMORY_SOURCE_CAPABILITY))
+      throw new Error(sourceText("error.team.agentSettingsUnsupported"));
+    return runCauseEffect(
+      remoteServers.request(serverId, path, decodeAgentMemorySourceSettings, { method: "POST", body }),
     );
   }
 

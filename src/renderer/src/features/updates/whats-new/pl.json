@@ -1,5 +1,92 @@
 [
   {
+    "version": "0.89.0",
+    "date": "2026-12-13",
+    "notices": ["Zaktualizuj dołączony serwer do wersji 0.89.0, aby korzystać z nowych funkcji serwera."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Zadaj agentowi pytanie o fragment ekranu. Naciśnij Option+Space na Macu lub Alt+Q na Windows albo Linuksie, zaznacz obszar, a potem wpisz lub podyktuj pytanie.",
+          "Strony Pulpitu. Poproś agenta o stronę z liczbami, wykresami, tabelami i przyciskami, i opublikuj ją w sieci, jeśli chcesz.",
+          "Po odpowiedzi agenta Claude lub Codex pole wiadomości może pokazać sugerowaną następną wiadomość. Naciśnij Tab, aby jej użyć.",
+          "Agenci Codex na GPT-6.3 Astra mogą włączyć tryb Wytrwały, aby dalej pracować nad długim zadaniem bez nowej wiadomości od ciebie.",
+          "Możesz usunąć domyślny serwer lokalny i przywrócić go w ciągu 30 dni."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Dołączone serwery łączą się i łączą ponownie szybciej oraz wysyłają mniej danych.",
+          "Pasek boczny pokazuje jeden pierścień użycia dla każdego dostawcy. Wybierz pierścień, aby porównać limity konta i czas resetu."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Przycisk Zatrzymaj teraz zatrzymuje agenta Claude, który pracuje nad długim krokiem, oraz jego wiadomości w kolejce.",
+          "Gemini nie prosi już o ponowne logowanie po krótkiej utracie sieci."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.88.0",
+    "date": "2026-12-10",
+    "notices": ["Zaktualizuj dołączony serwer do wersji 0.88.0, aby korzystać z nowych funkcji serwera."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Rozmawiaj z kreatorem przepływu pracy obok kanwy przepływu pracy. Zna zaznaczone kroki i pokazuje każdy krok, który zmienia.",
+          "Rozmawiaj z dowolnym agentem głosem Gemini Live. Włącz go w Ustawienia › Głos i dodaj swój klucz API Gemini.",
+          "Strona Użycie pokazuje, ile oszczędzają twoje plany ChatGPT, Claude, Gemini i Grok w porównaniu z cenami API.",
+          "Usuń swoje konto w Ustawienia › Profil. Usunięcie możesz anulować przez 30 dni."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": ["Gdy twój adres e-mail ma błędnie wpisaną domenę, formularz logowania pokazuje poprawiony adres."]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Długi czat nie zwalnia już po przewinięciu daleko w górę i z powrotem na dół.",
+          "Gdy OpenBot uruchamia się ponownie lub ulega awarii, a agent pracuje nad twoją wiadomością, agent teraz kontynuuje pracę."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.87.0",
+    "date": "2026-12-08",
+    "notices": ["Zaktualizuj dołączony serwer do wersji 0.87.0, aby korzystać z nowych funkcji serwera."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Dodaj Gmail, Google Drive, Docs, Sheets, Slides i Calendar z Marketplace. Zaloguj się swoim kontem Google; nie musisz konfigurować Google Cloud.",
+          "Otwórz Your Year with OpenBot z karty w panelu bocznym, aby zobaczyć krótkie podsumowanie swojego roku na serwerze, i udostępnij je jako zdjęcie lub film.",
+          "Nowy wątek dostaje teraz krótki tytuł od modelu agenta."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Agenci próbują teraz sami rozwiązać CAPTCHA, zanim poproszą cię o przejęcie przeglądarki.",
+          "Długie nazwy plików są teraz ucinane w środku, aby nadal było widać typ pliku."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Wiadomość wysłana do zajętego agenta Claude nie powoduje już zatrzymania jego zadania.",
+          "Karta pytania agenta nie zamyka się już sama po 10 minutach."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.86.1",
     "date": "2026-12-08",
     "notices": ["Zaktualizuj dołączony serwer do wersji 0.86.1, aby połączyć tam agentów WhatsApp."],

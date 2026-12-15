@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { type CopyOptions, createReadStream, promises as nodeFsPromises } from "node:fs";
+import { type CopyOptions, createReadStream } from "node:fs";
 import {
   copyFile,
   cp,
@@ -15,7 +15,6 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { avatarFileExtension, isAvatarMimeType, isValidAvatarImage } from "@openbot/contracts/avatar-images";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
@@ -49,6 +48,7 @@ import {
   isAgentAccess,
   isAgentAdditionalFolders,
   isAgentBackupModels,
+  isAgentMemorySource,
   isAgentModel,
   isAgentPendingRuntime,
   isAgentSessionSettingOverrides,
@@ -66,6 +66,7 @@ import {
   isReasoningEffort,
   isSidebarLayoutSnapshot,
   isSpeechVoice,
+  isWorkflowBuilderAgentId,
   nearestAvatarHue,
   providerForLegacyModel,
   type SaveAgentProfileResult,
@@ -81,6 +82,7 @@ import { ProfileCreationRecovery } from "./agent/profile-creation-recovery";
 import { isEmptyStoredFile, isHeldTargetError, parseStoredJson, writeFileAtomically } from "./atomic-json-file";
 import { automationRoot } from "./automation-command";
 import type { AgentModelChange } from "./database/agent-roster";
+import { fsPromisesWithoutAsarArchives } from "./fs-without-asar-archives";
 import { type OpenBotDatabase, type ProviderSession, stableThreadId } from "./openbot-database";
 import { isPathInside } from "./path-containment";
 import { isRecord } from "./protocol";
@@ -145,7 +147,7 @@ const LEGACY_AVATAR_COLORS = [
 
 const NEW_AGENT_PREVIEW = "No messages yet";
 const AGENT_PREVIEW_MAX_LENGTH = 180;
-const DEFAULT_AGENT_MODEL: AgentModelId = "gpt-6-luna";
+const DEFAULT_AGENT_MODEL: AgentModelId = "gpt-6.3-astra";
 export const DEFAULT_AGENT_PROVIDER: AgentProviderId = "codex";
 const DEFAULT_REASONING_EFFORT: AgentReasoningEffort = "low";
 
@@ -155,10 +157,6 @@ const LEGACY_AGENTS_IMPORT_COMMAND_ID = "legacy-import:bots:v1";
 const CLAUDE_FAST_MODE_RESET_COMMAND_ID = "agent-fast-mode:claude-reset:v1";
 
 const logger = createOpenBotLogger("agent-store");
-
-const fsPromisesWithoutAsarArchives: typeof nodeFsPromises = process.versions.electron
-  ? createRequire(import.meta.url)("original-fs").promises
-  : nodeFsPromises;
 
 const { rm } = fsPromisesWithoutAsarArchives;
 
@@ -256,12 +254,12 @@ export class AgentStore {
   }
 
   agentCount(): number {
-    return this.#state.agents.length;
+    return this.#state.agents.filter((agent) => !isWorkflowBuilderAgentId(agent.id)).length;
   }
 
   #requireRoomForAgent(): void {
     const limit = this.#agentLimit();
-    if (this.#state.agents.length >= limit) throw new AgentHostLimitError(limit);
+    if (this.agentCount() >= limit) throw new AgentHostLimitError(limit);
   }
 
   get database(): OpenBotDatabase {
@@ -777,6 +775,11 @@ export class AgentStore {
         if (input.memory) delete next.memory;
         else next.memory = false;
       }
+      if (input.memorySource === null) delete next.memorySource;
+      else if (input.memorySource !== undefined) {
+        if (!isAgentMemorySource(input.memorySource)) throw new Error("Invalid memory source.");
+        next.memorySource = { app: input.memorySource.app, mcpServerId: input.memorySource.mcpServerId };
+      }
       if (input.quickAcknowledgement === null) delete next.quickAcknowledgement;
       else if (input.quickAcknowledgement !== undefined) {
         if (!isBoolean(input.quickAcknowledgement)) throw new Error("Invalid quick acknowledgement value.");
@@ -917,6 +920,7 @@ export class AgentStore {
       if (next.allowNewChat === undefined) delete agent.allowNewChat;
       if (next.quickAcknowledgement === undefined) delete agent.quickAcknowledgement;
       if (next.memory === undefined) delete agent.memory;
+      if (next.memorySource === undefined) delete agent.memorySource;
       if (next.ultrafast === undefined) delete agent.ultrafast;
       if (next.avatarColor === undefined) delete agent.avatarColor;
       if (next.chatColor === undefined) delete agent.chatColor;
@@ -940,6 +944,7 @@ export class AgentStore {
         if (previous.allowNewChat === undefined) delete agent.allowNewChat;
         if (previous.quickAcknowledgement === undefined) delete agent.quickAcknowledgement;
         if (previous.memory === undefined) delete agent.memory;
+        if (previous.memorySource === undefined) delete agent.memorySource;
         if (previous.ultrafast === undefined) delete agent.ultrafast;
         if (previous.avatarColor === undefined) delete agent.avatarColor;
         if (previous.chatColor === undefined) delete agent.chatColor;
@@ -1119,7 +1124,7 @@ export class AgentStore {
         yield* storedIO(() => mkdir(existing.workspacePath, { recursive: true, mode: 0o700 }));
         return { ...existing };
       }
-      this.#requireRoomForAgent();
+      if (!isWorkflowBuilderAgentId(id)) this.#requireRoomForAgent();
 
       const record = this.#createRecord(id, name ?? titleFromId(id), title ?? "Local teammate");
       this.#state.agents.push(record);
@@ -1513,12 +1518,24 @@ export class AgentStore {
     id: string,
   ): Effect.fn.Return<void, StoredStateFailure> {
     try {
-      this.#requireAgent(id).preview = "";
-      this.#persist("agent.preview-updated");
+      const apply = this.stageDeletedPreview(id, "");
+      apply?.();
     } catch (cause) {
       return yield* new StoredStateFailure({ cause });
     }
   }, Effect.uninterruptible).bind(this);
+
+  stageDeletedPreview(id: string, replacement: string, expected?: string): (() => void) | undefined {
+    const agent = this.#requireAgent(id);
+    if (expected !== undefined && agent.preview !== expected.slice(0, AGENT_PREVIEW_MAX_LENGTH)) return;
+    const preview = replacement.slice(0, AGENT_PREVIEW_MAX_LENGTH);
+    if (preview === agent.preview) return;
+    const agents = this.#state.agents.map((item) => (item === agent ? { ...agent, preview } : item));
+    this.#database.replaceAgents(`agents:agent.preview-updated:${randomUUID()}`, agents, "agent.preview-updated");
+    return () => {
+      agent.preview = preview;
+    };
+  }
 
   #readStateEffect = Effect.fn("AgentStore.readState")(function* (
     this: AgentStore,
@@ -1943,6 +1960,7 @@ function isStoredAgent(value: unknown): value is PersistedStoredAgent {
     (record.allowNewChat === undefined || isBoolean(record.allowNewChat)) &&
     (record.quickAcknowledgement === undefined || isBoolean(record.quickAcknowledgement)) &&
     (record.memory === undefined || record.memory === false) &&
+    (record.memorySource === undefined || isAgentMemorySource(record.memorySource)) &&
     (record.ownBrowserSession === undefined || isBoolean(record.ownBrowserSession)) &&
     (record.browserProfileId === undefined || isBrowserProfileId(record.browserProfileId)) &&
     (record.fastMode === undefined || isBoolean(record.fastMode)) &&
@@ -2019,6 +2037,10 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
       ? value.quickAcknowledgement
       : reset("quickAcknowledgement", undefined);
   const memory = value.memory === undefined || value.memory === false ? value.memory : reset("memory", undefined);
+  const memorySource =
+    value.memorySource === undefined || isAgentMemorySource(value.memorySource)
+      ? value.memorySource
+      : reset("memorySource", undefined);
   const ownBrowserSession =
     value.ownBrowserSession === undefined || isBoolean(value.ownBrowserSession)
       ? value.ownBrowserSession
@@ -2125,6 +2147,7 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
     ...(allowNewChat === undefined ? {} : { allowNewChat }),
     ...(quickAcknowledgement === undefined ? {} : { quickAcknowledgement }),
     ...(memory === undefined ? {} : { memory }),
+    ...(memorySource === undefined ? {} : { memorySource }),
     ...(ownBrowserSession === undefined ? {} : { ownBrowserSession }),
     ...(browserProfileId === undefined ? {} : { browserProfileId }),
     ...(fastMode === undefined ? {} : { fastMode }),

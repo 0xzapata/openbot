@@ -10,6 +10,7 @@ import {
   type PlanLimitListedWindow,
   type PlanLimitRow,
   type PlanLimits,
+  type PlanLimitUnavailable,
   type PlanLimitWindow,
   planLimitRows,
   planLimitWindowKind,
@@ -148,15 +149,29 @@ export function planLimitName(row: PlanLimitRow, accounts: PlanLimits["accounts"
   return `${provider} · ${name}`;
 }
 
+function sortRemainingPercent(row: PlanLimitRow): number {
+  return row.unavailable ? 101 : row.remainingPercent;
+}
+
 export function lowestPlanLimitsFirst(rows: readonly PlanLimitRow[]): PlanLimitRow[] {
-  return [...rows].sort((left, right) => left.remainingPercent - right.remainingPercent);
+  return [...rows].sort((left, right) => sortRemainingPercent(left) - sortRemainingPercent(right));
+}
+
+export function planLimitUnavailableText(unavailable: PlanLimitUnavailable, t: Translate): string {
+  return unavailable === "readFailed"
+    ? t("mobile.server.planLimits.readFailed")
+    : t("mobile.server.planLimits.notReported");
+}
+
+function ringRemainingPercent(row: PlanLimitRow): number {
+  return row.windows.length > 0 ? row.remainingPercent : -1;
 }
 
 export function mostLeftAccountPerProvider(rows: readonly PlanLimitRow[]): PlanLimitRow[] {
   const best = new Map<AgentProviderId, PlanLimitRow>();
   for (const row of rows) {
     const current = best.get(row.provider);
-    if (!current || row.remainingPercent > current.remainingPercent) best.set(row.provider, row);
+    if (!current || ringRemainingPercent(row) > ringRemainingPercent(current)) best.set(row.provider, row);
   }
   return lowestPlanLimitsFirst([...best.values()]);
 }
@@ -171,7 +186,7 @@ export const PLAN_LIMIT_RESET_FORMAT: Intl.DateTimeFormatOptions = {
 export function planLimitResetDate(window: Pick<PlanLimitWindow, "resetsAt">): Date | null {
   if (window.resetsAt === null) return null;
   const date = new Date(window.resetsAt * 1_000);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return date.getTime() > Date.now() ? date : null;
 }
 
 export function planLimitWindowKey(window: PlanLimitWindow, index: number): string {

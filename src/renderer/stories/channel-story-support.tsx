@@ -1,9 +1,11 @@
 import { Button } from "@openbot/ui";
-import type { AgentMessage } from "@openbot/ui/data";
+import type { AgentMessage, ComposerAgent } from "@openbot/ui/data";
 import type { ChannelWorker } from "@openbot/ui/features/channels/ChannelActivityIndicator";
 import { ChannelAvatar } from "@openbot/ui/features/channels/ChannelAvatar";
+import { type ChannelMessageWait, ChannelMessageWaitList } from "@openbot/ui/features/channels/ChannelMessageWaitList";
 import { ChannelStoppedTasks } from "@openbot/ui/features/channels/ChannelStoppedTasks";
 import type { AwaitingReplyItem } from "@openbot/ui/features/conversation/AwaitingReplies";
+import { Show } from "solid-js";
 import { fn } from "storybook/test";
 import type { ConversationChannelSource } from "../src/features/conversation/conversation-types";
 import { StoryConversation } from "./conversation-story-support";
@@ -91,6 +93,12 @@ export interface ChannelStoryProps {
   activeTurnId?: string | null;
   unreadCount?: number;
   firstUnreadMessageId?: string | null;
+  messageWaits?: {
+    messageId: string;
+    agents: readonly ComposerAgent[];
+    waits: ChannelMessageWait[];
+    working: string[];
+  };
 }
 
 export function StoryChannelConversation(props: ChannelStoryProps) {
@@ -118,12 +126,24 @@ export function StoryChannelConversation(props: ChannelStoryProps) {
       <Button variant="ghost" size="sm" class="conversation-title channel-title no-drag" aria-label="Channel settings">
         <ChannelAvatar members={members} agents={STORY_AGENTS} />
         <span class="channel-header-copy">
-          <h1>{name()}</h1>
+          <h1 class="conversation-title-heading">{name()}</h1>
           <span class="channel-header-title">Quarterly launch</span>
         </span>
       </Button>
     ),
     SettingsPane: () => null,
+    MessageStatus: (status) => (
+      <Show when={props.messageWaits?.messageId === status.messageId ? props.messageWaits : undefined}>
+        {(shown) => (
+          <ChannelMessageWaitList
+            waits={shown().waits}
+            agents={shown().agents}
+            working={shown().working}
+            onReassign={fn()}
+          />
+        )}
+      </Show>
+    ),
     AboveComposer: () => (
       <ChannelStoppedTasks
         tasks={props.stopped ?? []}

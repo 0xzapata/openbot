@@ -2,7 +2,6 @@ import type { MobileTranslate } from "@openbot/i18n/mobile";
 import { Stack } from "expo-router";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import Check from "lucide-react-native/icons/check";
 import { useState } from "react";
 import { localeName } from "@/features/chat/model/language-names";
 import {
@@ -11,10 +10,12 @@ import {
   SettingsRow,
   SettingsSection,
 } from "@/features/settings/components/settings-content";
+import { SaveError } from "@/shared/components/save-error";
 import { SheetFormField } from "@/shared/components/sheet-form-field";
 import { haptics } from "@/shared/lib/haptics";
 import { isIOS } from "@/shared/lib/platform";
 import { useText } from "@/shared/lib/text";
+import { Check } from "@/shared/ui/icons";
 import { PREFERENCE_LANGUAGES, usePreferredLanguages } from "../model/voice-models";
 import { saveVoiceSettings } from "../model/voice-settings";
 
@@ -36,7 +37,7 @@ export function VoiceLanguagesScreen() {
   const ink = String(useThemeColor("foreground"));
   const languages = usePreferredLanguages();
   const [search, setSearch] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; cause: unknown } | null>(null);
   const words = search.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
   const named = PREFERENCE_LANGUAGES.flatMap((code) => {
     const name = localeName(code, t);
@@ -52,8 +53,8 @@ export function VoiceLanguagesScreen() {
     if (next.length === 0) return;
     void haptics.selection();
     setError(null);
-    void saveVoiceSettings({ preferredLanguages: next }).catch(() => {
-      setError(t("mobile.settings.saveFailed"));
+    void saveVoiceSettings({ preferredLanguages: next }).catch((cause: unknown) => {
+      setError({ text: t("mobile.settings.saveFailed"), cause });
       void haptics.notification("error");
     });
   };
@@ -98,10 +99,11 @@ export function VoiceLanguagesScreen() {
           onChangeText={setSearch}
         />
       )}
+      <SaveError error={error?.text ?? null} cause={error?.cause} className="px-4" />
       {chosen.length > 0 ? (
         <SettingsSection
           title={t("mobile.settings.voice.languages.chosen")}
-          footer={error ?? t("mobile.settings.voice.languages.footer")}
+          footer={t("mobile.settings.voice.languages.footer")}
         >
           {chosen.map(row)}
         </SettingsSection>

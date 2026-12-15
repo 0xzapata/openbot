@@ -1,5 +1,6 @@
 import type { ChannelPage, ChannelTaskWait } from "@openbot/contracts/ipc";
-import { Button, buttonVariants, DropdownMenu, ErrorReference, Hourglass } from "@openbot/ui";
+import type { ChannelLimitWait } from "@openbot/team-client/channel-limit-waits";
+import { Button, ErrorReference } from "@openbot/ui";
 import { SettingsPanel, SettingsPanelContent, SettingsPanelHeader } from "@openbot/ui/components/SettingsPanel";
 import { ChannelAvatar } from "@openbot/ui/features/channels/ChannelAvatar";
 import {
@@ -7,8 +8,10 @@ import {
   ChannelFoldersPage,
   createChannelFolders,
 } from "@openbot/ui/features/channels/ChannelFolders";
+import { type ChannelMessageWait, ChannelMessageWaitList } from "@openbot/ui/features/channels/ChannelMessageWaitList";
 import { ChannelStoppedTasks } from "@openbot/ui/features/channels/ChannelStoppedTasks";
 import { type HostFolderPick, HostFolderPicker } from "@openbot/ui/features/conversation/HostFolderPicker";
+import { sidebarUsageResetTime } from "@openbot/ui/features/sidebar/sidebar-filtering";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createMemo, createSignal, createStore, For, Show, untrack } from "solid-js";
 import { createSidePanelWidth, readSidePanelWidth, saveSidePanelWidth } from "../../components/side-panel-width";
@@ -30,6 +33,7 @@ export interface ChannelRoutineHost {
   routineRecovery: () => boolean;
   webhookTests: () => boolean;
   webhookSenderSecret: () => boolean;
+  webhookDomain: () => boolean;
 }
 
 function useOpenChannel(channelId: string) {
@@ -40,32 +44,99 @@ function useOpenChannel(channelId: string) {
   };
 }
 
+interface WaitText {
+  name: string;
+  sentence: string;
+  reason: string;
+}
+
 function useWaitText(channelId: string) {
   const channels = useChannels();
   const { t, format } = useText();
   const agentName = (id: string | undefined) =>
     id === undefined ? undefined : channels.agents().find((agent) => agent.id === id)?.name;
-  return (wait: ChannelTaskWait): string | null => {
+  return (wait: ChannelTaskWait): WaitText | null => {
     const name = agentName(wait.agentId);
     if (!name) return null;
     if (wait.reason === "resource") {
       const holder = agentName(wait.holderAgentId);
-      if (holder && wait.resource === "browser") return t("channel.conversation.waitBrowser", { name, holder });
+      if (holder && wait.resource === "browser")
+        return {
+          name,
+          sentence: t("channel.conversation.waitBrowser", { name, holder }),
+          reason: t("channel.conversation.waitReasonBrowser", { holder }),
+        };
       if (holder && wait.folderName)
-        return t("channel.conversation.waitFolder", { name, folder: wait.folderName, holder });
-      return t("channel.conversation.waitFull", { name });
+        return {
+          name,
+          sentence: t("channel.conversation.waitFolder", { name, folder: wait.folderName, holder }),
+          reason: t("channel.conversation.waitReasonFolder", { folder: wait.folderName, holder }),
+        };
+      return {
+        name,
+        sentence: t("channel.conversation.waitFull", { name }),
+        reason: t("channel.conversation.waitReasonFull"),
+      };
     }
     if (wait.reason === "channel-full") {
       const working = (wait.workingAgentIds ?? []).flatMap((id) => agentName(id) ?? []);
       return working.length
-        ? t("channel.conversation.waitPlace", { name, working: format.list(working) })
-        : t("channel.conversation.waitFull", { name });
+        ? {
+            name,
+            sentence: t("channel.conversation.waitPlace", { name, working: format.list(working) }),
+            reason: t("channel.conversation.waitReasonPlace"),
+          }
+        : {
+            name,
+            sentence: t("channel.conversation.waitFull", { name }),
+            reason: t("channel.conversation.waitReasonFull"),
+          };
     }
+    if (wait.reason === "agent-working")
+      return {
+        name,
+        sentence: t("channel.conversation.waitWork", { name }),
+        reason: t("channel.conversation.waitReasonWork"),
+      };
     return wait.channelId === channelId
-      ? t("channel.conversation.waitHere", { name })
-      : t("queue.hold.named", { name, channel: wait.channelName });
+      ? {
+          name,
+          sentence: t("channel.conversation.waitHere", { name }),
+          reason: t("channel.conversation.waitReasonHere"),
+        }
+      : {
+          name,
+          sentence: t("queue.hold.named", { name, channel: wait.channelName }),
+          reason: t("channel.conversation.waitReasonElsewhere", { channel: wait.channelName }),
+        };
   };
 }
+
+function useLimitWaitText() {
+  const channels = useChannels();
+  const { t, format } = useText();
+  return (wait: ChannelLimitWait): WaitText | null => {
+    const name = channels.agents().find((agent) => agent.id === wait.agentId)?.name;
+    if (!name) return null;
+    const reset =
+      wait.resetsAt !== null && wait.resetsAt * 1_000 > Date.now()
+        ? sidebarUsageResetTime(wait.resetsAt, format)
+        : null;
+    return reset
+      ? {
+          name,
+          sentence: t("channel.conversation.waitLimitReset", { name, reset }),
+          reason: t("channel.conversation.waitReasonLimitReset", { reset }),
+        }
+      : {
+          name,
+          sentence: t("channel.conversation.waitLimit", { name }),
+          reason: t("channel.conversation.waitReasonLimit"),
+        };
+  };
+}
+
+type LimitWaits = () => readonly ChannelLimitWait[];
 
 export function ChannelErrorNotice() {
   const channels = useChannels();
@@ -107,7 +178,7 @@ export function ChannelHeaderTitle(props: { channelId: string; onOpenSettings: (
             imageUrl={current().channel.imageUrl}
           />
           <span class="channel-header-copy">
-            <h1>{current().channel.name}</h1>
+            <h1 class="conversation-title-heading">{current().channel.name}</h1>
             <Show when={current().channel.title.trim()}>
               {(title) => <span class="channel-header-title">{title()}</span>}
             </Show>
@@ -144,7 +215,7 @@ export function ChannelEmptyState(props: { channelId: string }) {
   );
 }
 
-export function ChannelAboveComposer(props: { channelId: string }) {
+export function ChannelAboveComposer(props: { channelId: string; limitWaits: LimitWaits }) {
   const channels = useChannels();
   const { t } = useText();
   const page = useOpenChannel(props.channelId);
@@ -168,13 +239,19 @@ export function ChannelAboveComposer(props: { channelId: string }) {
     });
   const onCancel = () => (channels.taskCancelSupported() ? cancelTask : undefined);
   const waitText = useWaitText(props.channelId);
+  const limitWaitText = useLimitWaitText();
   const waitNotes = (current: ChannelPage) => [
-    ...new Set(
-      (current.waits ?? []).flatMap((wait) => {
-        const text = channelWaitMessageId(current, wait) ? null : waitText(wait);
+    ...new Set([
+      ...(current.waits ?? []).flatMap((wait) => {
+        const text = channelWaitMessageId(current, wait) ? null : waitText(wait)?.sentence;
         return text ? [text] : [];
       }),
-    ),
+      ...props.limitWaits().flatMap((wait) => {
+        const shown = current.messages.some((entry) => entry.id === wait.messageId);
+        const text = shown ? null : limitWaitText(wait)?.sentence;
+        return text ? [text] : [];
+      }),
+    ]),
   ];
   return (
     <Show when={page()}>
@@ -203,19 +280,21 @@ export function ChannelAboveComposer(props: { channelId: string }) {
   );
 }
 
-export function ChannelMessageWaits(props: { channelId: string; messageId: string; readOnly: () => boolean }) {
+export function ChannelMessageWaits(props: {
+  channelId: string;
+  messageId: string;
+  readOnly: () => boolean;
+  limitWaits: LimitWaits;
+}) {
   const channels = useChannels();
-  const { t } = useText();
   const page = useOpenChannel(props.channelId);
   const waitText = useWaitText(props.channelId);
-  const waits = () => {
+  const limitWaitText = useLimitWaitText();
+  const messageWaits = createMemo(() => {
     const current = page();
     if (!current || current.channel.archived) return [];
-    return (current.waits ?? []).flatMap((wait) => {
-      const text = channelWaitMessageId(current, wait) === props.messageId ? waitText(wait) : null;
-      return text ? [{ wait, text }] : [];
-    });
-  };
+    return (current.waits ?? []).filter((wait) => channelWaitMessageId(current, wait) === props.messageId);
+  });
   const otherMembers = (wait: ChannelTaskWait) =>
     wait.reason === "agent-busy" && !props.readOnly()
       ? channels
@@ -225,6 +304,25 @@ export function ChannelMessageWaits(props: { channelId: string; messageId: strin
               agent.id !== wait.agentId && page()?.channel.members.some((member) => member.agentId === agent.id),
           )
       : [];
+  const waits = (): ChannelMessageWait[] => [
+    ...messageWaits().flatMap((wait) => {
+      const text = waitText(wait);
+      return text ? [{ taskId: wait.taskId, agentId: wait.agentId, ...text, reassignTo: otherMembers(wait) }] : [];
+    }),
+    ...props.limitWaits().flatMap((wait) => {
+      const text = wait.messageId === props.messageId ? limitWaitText(wait) : null;
+      return text ? [{ taskId: wait.taskId, agentId: wait.agentId, ...text, reassignTo: [] }] : [];
+    }),
+  ];
+  const working = () => {
+    const ids = new Set(
+      messageWaits().flatMap((wait) => (wait.reason === "channel-full" ? (wait.workingAgentIds ?? []) : [])),
+    );
+    return channels
+      .agents()
+      .filter((agent) => ids.has(agent.id))
+      .map((agent) => agent.name);
+  };
   const reassign = (taskId: string, recipientAgentId: string) =>
     void channels.command({
       type: "reassign",
@@ -234,34 +332,7 @@ export function ChannelMessageWaits(props: { channelId: string; messageId: strin
       recipientAgentId,
     });
   return (
-    <For each={waits()}>
-      {(item) => (
-        <div class="pending-send-status channel-message-wait" data-state="waiting">
-          <span role="status" class="pending-send-label">
-            <Hourglass aria-hidden="true" />
-            {item.text}
-          </span>
-          <Show when={otherMembers(item.wait).length}>
-            <DropdownMenu.Root placement="top-end">
-              <DropdownMenu.Trigger class={buttonVariants({ variant: "ghost", size: "xs" })}>
-                {t("channel.conversation.askSomeoneElse")}
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content>
-                  <For each={otherMembers(item.wait)}>
-                    {(agent) => (
-                      <DropdownMenu.Item onSelect={() => reassign(item.wait.taskId, agent.id)}>
-                        {agent.name}
-                      </DropdownMenu.Item>
-                    )}
-                  </For>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          </Show>
-        </div>
-      )}
-    </For>
+    <ChannelMessageWaitList waits={waits()} agents={channels.agents()} working={working()} onReassign={reassign} />
   );
 }
 
@@ -356,6 +427,8 @@ export function ChannelSettingsPane(
             props.routines.routineRecovery(),
             props.routines.webhookTests(),
             props.routines.webhookSenderSecret(),
+            false,
+            props.routines.webhookDomain(),
           )
         : undefined);
     return eventApi ? eventRoutinesPort({ kind: "channel", id: props.channelId }, eventApi, legacy) : legacy;

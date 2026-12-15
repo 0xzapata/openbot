@@ -7,6 +7,7 @@ import {
   type ServerSummary,
 } from "@openbot/contracts/ipc";
 import { BROWSER_PROFILES_CAPABILITY } from "@openbot/contracts/team-protocol/browser-profiles-v1";
+import { CLIENT_COMPUTER_CAPABILITY } from "@openbot/contracts/team-protocol/client-computer-v1";
 import { NEAR_WALLET_CAPABILITY } from "@openbot/contracts/team-protocol/near-wallet-v1";
 import { OWNER_TRANSFER_CAPABILITY } from "@openbot/contracts/team-protocol/owner-transfer-v1";
 import { PROVIDER_DETECTION_CAPABILITY } from "@openbot/contracts/team-protocol/provider-detection-v1";
@@ -17,6 +18,7 @@ import { VAULT_V3_CAPABILITY } from "@openbot/contracts/team-protocol/vault-v3";
 import { REMOTE_ACCOUNT_CHECK_INTERVAL_MS } from "@openbot/team-client/remote-directory";
 import { classifyFailure } from "@openbot/telemetry";
 import { isAgentAccount } from "@openbot/ui/components/provider-accounts";
+import { creditsRailWallet } from "@openbot/ui/features/credits/credits-store";
 import type { AcpRegistrySettingsApi } from "@openbot/ui/features/custom-providers/AcpRegistrySettings";
 import type { CustomAgentSettingsApi } from "@openbot/ui/features/custom-providers/CustomAgentSettings";
 import { providerDiagnosticsText } from "@openbot/ui/features/provider-diagnostics/provider-diagnostics";
@@ -29,6 +31,7 @@ import { createEffect, createMemo, createSignal, Loading, onCleanup, Show, untra
 import { actionToast } from "./action-toast";
 import { desktopAnalytics } from "./analytics";
 import { appPort } from "./app-port";
+import { ProviderSignInDialogs } from "./components/ProviderSignInDialogs";
 import { useAuth } from "./features/account/account-context";
 import { ExtensionSignInPrompt } from "./features/account/ExtensionSignInPrompt";
 import { useAgents } from "./features/agents/agents-context";
@@ -58,6 +61,7 @@ import {
 import { InstallServerOverlay } from "./features/servers/InstallServerOverlay";
 import { mcpToolRuntimeNote } from "./features/servers/mcp-servers";
 import { OwnerTransferPrompt } from "./features/servers/OwnerTransferPrompt";
+import type { ServerGoogleAppsOptions } from "./features/servers/ServerGoogleAppsPanel";
 import { ServerPlanReminder } from "./features/servers/ServerPlanReminder";
 import type { ServerCopyOptions } from "./features/servers/ServerTransferPanel";
 import { useServerActions } from "./features/servers/server-actions";
@@ -74,6 +78,7 @@ import { serversPort } from "./features/servers/servers-port";
 import type { HostProviderSettings } from "./features/settings/ProviderSettingsSection";
 import { useSettings } from "./features/settings/settings-context";
 import { settingsPort } from "./features/settings/settings-port";
+import { endpointWaitAgentNames } from "./features/settings/stores/general-store";
 import { useSidebar } from "./features/sidebar/sidebar-context";
 import { codexLiveAccess as codexLiveAccessOf } from "./features/speech/codex-live-access";
 import { useUpdates } from "./features/updates/updates-context";
@@ -85,8 +90,9 @@ import { createNearWalletStore } from "./features/vault/stores/near-wallet-store
 import { createVaultStore } from "./features/vault/stores/vault-store";
 import { desktopVaultCalls, hostVaultCalls } from "./features/vault/vault-port";
 import { useWindowPage } from "./features/window/window-page-context";
+import { useWrapped } from "./features/wrapped/wrapped-context";
 import { useGlobalSearchSources } from "./global-search-sources";
-import { CreateLocalServerDialog, RemoteDesktopWorkspace, SettingsModal } from "./lazy-views";
+import { CreateLocalServerDialog, RemoteDesktopWorkspace, SettingsModal, WrappedDialog } from "./lazy-views";
 import { useNavigation } from "./navigation";
 import { usePlatform } from "./platform";
 import { useProviders } from "./providers";
@@ -132,13 +138,49 @@ export function WorkspaceOverlays(props: AccountProps) {
       <LeaveServer />
       <RestartServer />
       <ServerSettings />
+      <TransferSignInDialogs />
       <AppSettings account={props.account} />
       <GlobalMessageSearch />
       <RemoteDesktop />
       <ChannelCreateOverlay />
       <OwnerTransfers />
       <ExtensionSignIns account={props.account} />
+      <WrappedRecap />
     </>
+  );
+}
+
+function WrappedRecap() {
+  const wrapped = useWrapped();
+  const windowPage = useWindowPage();
+  const { activeServer } = useServers();
+  const { signedInAccount } = useAuth();
+  const { agentList } = useAgents();
+  const [mounted, setMounted] = createSignal(false);
+  createEffect(wrapped.open, (open) => {
+    if (open) setMounted(true);
+  });
+  return (
+    <Show when={mounted() ? activeServer() : undefined}>
+      {(server) => (
+        <Loading>
+          <WrappedDialog
+            open={wrapped.open()}
+            recap={wrapped.recap()}
+            failed={wrapped.failed()}
+            server={server()}
+            user={signedInAccount()}
+            agents={agentList()}
+            onClose={wrapped.close}
+            onRetry={wrapped.retry}
+            onStartChat={() => {
+              wrapped.close();
+              windowPage.showAgents();
+            }}
+          />
+        </Loading>
+      )}
+    </Show>
   );
 }
 
@@ -230,6 +272,7 @@ export function SkillsMarketplace() {
   const connectors = useConnectors();
   const platform = usePlatform();
   const { remoteDesktopWorkspaceVisible, hideRemoteDesktopWorkspace } = useRemoteDesktop();
+  const windowPage = useWindowPage();
   const mcpRuntimeNote = () => {
     const server = activeServer();
     if (!server) return null;
@@ -246,6 +289,7 @@ export function SkillsMarketplace() {
     <MarketplaceOverlay
       open={skillsMarketplaceOpen()}
       onOpenChange={setSkillsMarketplaceOpen}
+      onBack={windowPage.setMarketplaceBack}
       server={activeServer()}
       agents={agentList()}
       activeAgentId={activeAgent()?.id ?? ""}
@@ -493,7 +537,7 @@ function LeaveServer() {
     <LeaveServerDialog
       server={leaveConfirmServer()}
       removeOwned={leaveConfirmServer()?.role === "owner"}
-      deleteLocal={leaveConfirmServer()?.thisComputer === true}
+      deleteLocal={leaveConfirmServer()?.kind === "local" || leaveConfirmServer()?.thisComputer === true}
       onClose={cancelLeaveServer}
       onLeave={leaveConfirmedServer}
       restoreFocusTarget={leaveRestoreTarget()}
@@ -514,6 +558,11 @@ function RestartServer() {
       restoreFocusTarget={restartRestoreTarget()}
     />
   );
+}
+
+function TransferSignInDialogs() {
+  const { connection } = useProviders();
+  return <ProviderSignInDialogs api={connection} opener="transfer" />;
 }
 
 function ServerSettings() {
@@ -789,6 +838,9 @@ function ServerSettings() {
           ]),
         );
       },
+      get providerEndpointWaits() {
+        return endpointWaitAgentNames(agentStatus(), agentList());
+      },
       get providerAccountUsers() {
         return Object.fromEntries(
           (agentStatus().providers ?? []).map((provider) => [
@@ -896,6 +948,20 @@ function ServerSettings() {
       openOnServer(server, agentId, () => selectGlobalSearchMessage(agentId, messageId)),
   });
 
+  function serverCreditWallet(server: ServerSummary) {
+    const menu = windowPage.creditsMenu();
+    const wallet = creditsRailWallet(menu.state, server, menu.localServerId);
+    return wallet?.serverId ? wallet : null;
+  }
+  function googleAppsOptions(server: ServerSummary): ServerGoogleAppsOptions {
+    return {
+      balance: () => serverCreditWallet(server)?.balance ?? null,
+      onBuy: windowPage.creditsAvailable()
+        ? () => windowPage.openCredits(serverCreditWallet(server)?.serverId ?? null)
+        : undefined,
+    };
+  }
+
   return (
     <Show when={serverSettingsTarget()}>
       {(server) => (
@@ -945,7 +1011,13 @@ function ServerSettings() {
           onRemoveMember={removeServerMember}
           onRevokeInvite={revokeServerInvite}
           onLeaveServer={leaveServer}
-          onRemoveServer={hostedServersLoaded() && !hostedServerIds().has(server().id) ? leaveServer : undefined}
+          onRemoveServer={
+            server().kind === "local" ||
+            server().thisComputer ||
+            (hostedServersLoaded() && !hostedServerIds().has(server().id))
+              ? leaveServer
+              : undefined
+          }
           onOpenScreenRecordingSettings={() => appPort().openExternal("mac-screen-recording")}
           onRecheckScreenRecording={recheckScreenRecording}
           storage={storageOptions(server())}
@@ -968,17 +1040,22 @@ function ServerSettings() {
           hostUpdate={{}}
           hostTimezone={{}}
           hostVoiceModel={{}}
+          geminiLiveKey={{}}
           hostSignalHome={{}}
           hostTurnLimits={{}}
           hostAgentLimit={{}}
           mediaApprovalCredits={{}}
+          googleApps={googleAppsOptions(server())}
           hostPersonality={{}}
+          hostSharedInstructions={{}}
           hostMemoryLimit={{}}
           memoryReview={{}}
           skillLearning={{}}
           browsingMemory={{}}
           hostPromptCacheTtl={{}}
           claudeUserSetup={{}}
+          promptSuggestions={{}}
+          voiceAudio={{}}
           compactionSizes={{}}
           providerEnvironment={{}}
           hostModelVisibility={{}}
@@ -1000,7 +1077,7 @@ function ServerSettings() {
           instanceTransfer={
             server().kind === "local"
               ? {
-                  onSignIn: (provider) => void connection.connect(provider),
+                  onSignIn: (provider) => void connection.connect(provider, "transfer"),
                   history: true,
                   fullCopy: true,
                   copy: copyOptions(),
@@ -1024,6 +1101,11 @@ function ServerSettings() {
           browserProfiles={
             serverCanAdminister(server(), BROWSER_PROFILES_CAPABILITY)
               ? { store: browserProfiles(), listAgents: () => appPort().agent.listAgents(server().id) }
+              : undefined
+          }
+          computerAccess={
+            server().kind === "remote" && serverSupportsCapability(server(), CLIENT_COMPUTER_CAPABILITY)
+              ? { calls: window.openbot.agent, onServersChanged: window.openbot.servers.onEvent }
               : undefined
           }
           vault={vault()}
@@ -1050,6 +1132,11 @@ function AppSettings(props: AccountProps) {
   const windowPage = useWindowPage();
   const platform = usePlatform();
   const auth = useAuth();
+  const accountDeletion = {
+    status: auth.getAccountDeletion,
+    schedule: auth.scheduleAccountDeletion,
+    cancel: auth.cancelAccountDeletion,
+  };
   const updates = useUpdates();
   const whatsNew = useWhatsNew();
   const { servers, activeServer, setAddServerOpen, setServerMuted, setServerNotificationLevel } = useServers();
@@ -1115,6 +1202,7 @@ function AppSettings(props: AccountProps) {
         chatWindow={platform.secondaryWindow}
         builtInDisplayGeometry={builtInDisplayGeometry()}
         servers={servers()}
+        activeServer={activeServer()}
         agentDock={agentDockSettings()}
         updateStatus={updates.status()}
         onUpdateAction={updates.runAction}
@@ -1145,6 +1233,7 @@ function AppSettings(props: AccountProps) {
         onSetRemoteNetworkRoute={(route) => settingsPort().setRemoteNetworkRoute({ route })}
         onListAccountSessions={auth.listAccountSessions}
         onRevokeAccountSession={auth.revokeAccountSession}
+        accountDeletion={platform.landingPreview ? undefined : accountDeletion}
         onSignOut={platform.landingPreview ? undefined : auth.logoutCentralAccount}
         extensionSignIn={EXTENSION_SIGN_IN_SNOOZE_CALLS}
         extensionSignInReloadKey={extensionSignInChanges()}

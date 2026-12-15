@@ -1,5 +1,94 @@
 [
   {
+    "version": "0.89.0",
+    "date": "2026-12-13",
+    "notices": ["Atualize o servidor em que você entrou para a versão 0.89.0 para usar os novos recursos do servidor."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Pergunte a um agente sobre parte da sua tela. Pressione Option+Space no Mac ou Alt+Q no Windows ou Linux, selecione uma área e depois digite ou dite sua pergunta.",
+          "Páginas do Painel. Peça a um agente uma página com números, gráficos, tabelas e botões, e publique-a na web se quiser.",
+          "Depois que um agente do Claude ou do Codex responder, o campo de mensagem pode mostrar uma sugestão de próxima mensagem. Pressione Tab para usá-la.",
+          "Agentes do Codex no GPT-6.3 Astra podem usar o modo Persistente para continuar trabalhando em uma tarefa longa sem uma nova mensagem sua.",
+          "Você pode excluir o servidor local padrão e restaurá-lo em até 30 dias."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Servidores em que você entrou se conectam e reconectam mais rápido e enviam menos dados.",
+          "A barra lateral mostra um anel de uso para cada provedor. Selecione um anel para comparar os limites da conta e os horários de redefinição."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Parar agora interrompe um agente do Claude que trabalha em uma etapa longa, e também as mensagens dele que estão na fila.",
+          "O Gemini não pede mais que você entre de novo depois de uma breve perda de rede."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.88.0",
+    "date": "2026-12-10",
+    "notices": ["Atualize o servidor em que você entrou para a versão 0.88.0 para usar os novos recursos do servidor."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Converse com o editor de fluxos de trabalho ao lado da tela do fluxo de trabalho. Ele sabe quais etapas você selecionou e mostra cada etapa que ele altera.",
+          "Fale com qualquer agente usando a voz do Gemini Live. Ative-a em Configurações › Voz e adicione sua chave de API do Gemini.",
+          "A página Uso mostra quanto os seus planos do ChatGPT, Claude, Gemini e Grok economizam em comparação com os preços da API.",
+          "Exclua sua conta em Configurações › Perfil. Você pode cancelar a exclusão em até 30 dias."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Quando o seu endereço de e-mail tem um domínio digitado errado, o formulário de login mostra o endereço corrigido."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Um chat longo não fica mais lento depois que você rola muito para cima e volta para baixo.",
+          "Quando o OpenBot reinicia ou trava enquanto um agente trabalha na sua mensagem, o agente agora continua."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.87.0",
+    "date": "2026-12-08",
+    "notices": ["Atualize o servidor em que você entrou para a versão 0.87.0 para usar os novos recursos do servidor."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Adicione Gmail, Google Drive, Docs, Sheets, Slides e Calendar pela Loja. Entre com a sua conta do Google; você não precisa configurar o Google Cloud.",
+          "Abra Your Year with OpenBot pelo cartão na barra lateral para ver um resumo curto do seu ano em um servidor e compartilhe como imagem ou vídeo.",
+          "Um novo tópico agora recebe um título curto do modelo do agente."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Os agentes agora tentam resolver um CAPTCHA sozinhos antes de pedir que você assuma o controle do navegador.",
+          "Nomes de arquivo longos agora são cortados no meio, para que você ainda veja o tipo do arquivo."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Uma mensagem enviada a um agente do Claude ocupado não faz mais o agente interromper a tarefa dele.",
+          "O cartão de pergunta de um agente não se fecha mais sozinho depois de 10 minutos."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.86.1",
     "date": "2026-12-08",
     "notices": ["Atualize o servidor em que você entrou para a versão 0.86.1 para conectar os agentes do WhatsApp lá."],

@@ -56,6 +56,7 @@ import { messages as vault } from "./vault";
 import { messages as webClient } from "./webClient";
 import { messages as window } from "./window";
 import { messages as workflow } from "./workflow";
+import { messages as wrapped } from "./wrapped";
 
 export const fr = {
   ...shared,
@@ -114,4 +115,5 @@ export const fr = {
   ...crm,
   ...dashboard,
   ...email,
+  ...wrapped,
 } as const satisfies PartialTranslation<AppMessages>;

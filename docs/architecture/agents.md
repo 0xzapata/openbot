@@ -429,6 +429,30 @@ changed, on this computer and on a joined host.
   replies to (`discordTriggerFiles` in `discord-matching.ts`). GitHub has no attachment API for an App
   token, so `attachFiles` in `github-rest.ts` commits them, before the change is recorded as sent, with the Git Data API to the orphan `openbot-attachments` branch, which has no workflow files
   and so starts no Actions. A file that it cannot copy keeps its Discord link, which expires.
+- An email trigger starts a run for each new email in a mailbox of the Email page that matches it
+  (`email-matching.ts`): folder, sender (addresses or `@domain`), a word of the subject, and only
+  mail with files. The email watcher gives only mail that arrived in the last 24 hours and skips mail
+  from the mailbox's own addresses. It also skips automatic replies (`Auto-Submitted: auto-replied`,
+  `Precedence: auto_reply`) and other automatic mail from a mailbox of the same server, so two
+  workflows cannot answer each other without end. The folder choice shows only the inbox and the
+  folders that a sender rule of the Email page moves mail to, because the watcher sees only these.
+  Mail that arrives while OpenBot is off is not given. A workflow
+  keeps one open run: another email is skipped, and the same email (its `Message-ID`, or folder and
+  UID) starts no second run. The run payload is the email as data, not instructions, with at most
+  `WORKFLOW_EMAIL_BODY_LIMIT` characters of text. An email output replies in the thread of the
+  trigger email or sends a new email to the `To` addresses with a subject, and sends it or saves it as
+  a draft. `To`, the subject and the message take `{{name}}` values, such as `{{from}}`. It uses the
+  trigger's mailbox (`connectionId: "trigger"`) or a chosen mailbox, through its SMTP server. A sent
+  reply has `Auto-Submitted: auto-replied` and a sent new email has `Auto-Submitted: auto-generated`.
+  On the board, a new email output after an email trigger replies with the trigger's mailbox; with no
+  email trigger before it, it sends a new email, and "Reply in the thread" shows a warning. A trigger
+  or output takes the only mailbox when the server has one. The board offers email steps only while
+  the server has a mailbox. The "Answer new email" template (`workflow-start.tsx`) saves the agent's
+  reply as a draft. The "Add node" search also matches the trigger and output type names. While Email is off, the step fails with
+  `error.workflow.emailDisabled`. It has no row in `workflow_output_deliveries`: it sends at most once, and a restart
+  during the send fails the step as interrupted, so the error asks the user to look in Sent first. A
+  graph with an email node has workflow format 5. Export clears a chosen mailbox, and a transfer asks
+  for a new link.
 - Typed answers (`ipc-workflow-answers.ts` in the contracts, `workflow-answers.ts` in the backend) are
   plain text in `node.fields`, so the wire and the database do not change, and a client that does not
   know them keeps them. `answer` on an agent, a model step or a webhook trigger lists the fields of
@@ -456,7 +480,7 @@ changed, on this computer and on a joined host.
   of an output takes the value of that field. An output with a message sends the filled message in
   place of its input; a GitHub output with `item: input` reads the number from the message. Only
   the names that a connected step before it declares are replaced. A schedule, GitHub, Discord,
-  Telegram or Slack trigger with no answer spec gives fixed fields (`workflowTriggerFields` in
+  Telegram, Slack or email trigger with no answer spec gives fixed fields (`workflowTriggerFields` in
   `packages/contracts/src/ipc-workflow-trigger-fields.ts`), read from its event JSON or, for a
   schedule, from its run text (`workflowScheduleRecord`). These built-in fields do not make the
   step typed: an unknown `{{name}}` after such a trigger stays as it is. A declared field with the
@@ -631,6 +655,12 @@ does not move the switch.
   invoice in another currency, or with a billing interval that the CRM does not have, is skipped and
   counted. Disconnect deletes the key and the source; the rows stay and become editable, and a new
   connection links them again by `source_ref`.
+
+## Email tools
+
+Agents read, search, sort and send the mail of the Email page with `email_mailboxes`,
+`email_find`, `email_read`, `email_update`, `email_organize`, `email_templates` and `email_send` (`agent/email-tool.ts`). A send waits for a press on a confirm card,
+which every member may press. See [Agents](email.md#agents).
 
 ## Hidden agents
 
@@ -1068,6 +1098,11 @@ so a joined server signs in through its relay (`sign-in-relay-v1`). A host witho
 Sign in on the card. Continue sends a message that tells the agent
 to test again. A saved change reaches the agents from their next turn.
 
+The finish check can also run when an agent reports a block or asks the user to sign in
+without using a tool. The check compares the request with the work and the answer. It can
+return a specific next step if a permitted method or an independent part of the task remains.
+A report of a block alone cannot authorize an action or start a retry.
+
 When its own tools fail, the agent checks its teammates. When a teammate reports that it is blocked
 or waits for the user, the requester does not repeat that work or send the same request again; it
 gives the user the blocker and the unblock action. A blocked task reply adds a fourth line,
@@ -1255,25 +1290,38 @@ ID, so the history import finds the delivery without `teammatePrompts`. A routin
 start of a turn, so the command stays at the start of the input. `scripts/pi-steer-e2e.ts` checks the
 block.
 
-Claude Code holds a plain steer until the running tool call ends, and a subagent is one tool call. An
-agent that gave its work to a subagent therefore read the steer only after the subagent was done, and
-answered that it was too late. While a main-thread tool call is open, `ClaudeAgentClient` sends the
-steer with `priority: "now"`. Claude Code then stops the turn (`terminal_reason` `aborted_tools`):
-it moves a running shell command to the background and stops other tools, a subagent included, and
-starts a new turn with the steer. The aborted result does not list the steer's uuid
-(`untakenSteerIds`), so the client closes the open tool calls, aborts its open host tool calls
-(`hostToolCalls`, so the host removes their approval cards), and keeps the OpenBot turn open. The
-result of the steer's turn completes it. A stop from the person (`stopRequested`) still ends the turn
-as interrupted. While a question, an elicitation, a write approval, or a browser sign-in or secret card
-(`request_takeover`, `submit_secret`) waits for the person (`personRequests`), the steer has no
-priority: the open card stays the one that Claude waits for, and the steer arrives after the answer.
-Before, a message during a sign-in card stopped the call and cancelled the card (#15776). A message
-from another agent or a routine that the busy-message mode steers has no priority either
-(`waitsForRunningTools`, #15730): it waits until the running tool call ends, and does not stop the
-tools or subagents. A message that the person sends or steers from the queue still stops them. A shell
-command that runs one script cannot change its plan: the steer reaches the model when the script is
-done. `scripts/claude-steer-now-e2e.ts` checks the turn with a stand-in CLI, and with
-`--held=takeover` it checks that a sign-in card stays open, `scripts/question-steer-order-e2e.ts` checks the order during a question, and
+Claude Code holds a steer with no priority (it reads it as `"next"`) until the running tool call ends,
+and a subagent is one tool call. An agent that gave its work to a subagent therefore read the steer only
+after the subagent was done, and answered that it was too late. Before the steer, `ClaudeAgentClient`
+moves each running foreground subagent of the main thread to the background with the SDK's
+`backgroundTasks(toolUseId)` and waits at most 5 s (`CLAUDE_STEER_BACKGROUND_WAIT_MS`). The steers of
+one session go one at a time (`steers`), so they reach Claude in the order that they came. The subagent
+keeps running, its tool call returns `async_launched`, and its result reaches the agent later, as for a
+subagent that Claude started in the background. The steer then goes with no priority and reaches the
+model at its next step. When the moves fail or do not answer in time, the steer still goes, and waits
+for the running tool call. If the turn ended during the wait, the steer fails as a steer to a changed
+turn, and the queue runs it as a turn of its own. While a tool call runs, OpenBot never sends a steer
+with `priority: "now"`: Claude Code then stops the running tools and gives each one its refusal text
+("The user doesn't want to take this action right now. STOP what you are doing..."), and the agent read
+that as an order from the person to drop its task (#25605). While no tool call runs and Claude thinks
+or writes a tool call (`modelStep`, from the stream events), the steer goes with `priority: "now"`:
+Claude Code stops only the model step (`aborted_streaming`), gives no refusal text, and starts the
+request again with the steer. The aborted result does not list the steer's uuid (`untakenSteerIds`),
+so the client keeps the OpenBot turn open, and the result of the steer's turn completes it. Before,
+the steer waited until the step and the tool that it started were done (#23815). While Claude writes a
+visible reply, the client holds the steer (`heldSteers`), so the reply is not cut. It sends the steer
+with `priority: "now"` when Claude starts a thinking block or a tool call after the text, and with no
+priority when the step ends. A reply that continues after the output limit stays protected until its
+text continues or it starts a tool call. When the person stops the turn, the client drops a held steer,
+as it does with an unread steer, so Claude does not start a new turn after the stop. While a question, an elicitation, a write approval, or a browser
+sign-in or secret card (`request_takeover`, `submit_secret`) waits for the person (`personRequests`),
+the client moves nothing: the open card stays the one that Claude waits for, and the steer arrives
+after the answer (#15776). A message from another agent or a routine that the busy-message mode steers
+moves nothing either (`waitsForRunningTools`, #15730): it waits until the running tool call ends. A
+shell command that runs one script cannot change its plan: the steer reaches the model when the script
+is done. `scripts/claude-steer-now-e2e.ts` checks the move with a stand-in CLI, and with
+`--held=takeover` it checks that a sign-in card stays open, with `--held=thinking` and `--held=reply` it
+checks a steer during a model step, `scripts/question-steer-order-e2e.ts` checks the order during a question, and
 `scripts/steer-framing-bench.ts` measures the real CLIs.
 
 A message from another agent follows the recipient's busy-message mode, as a message from the person
@@ -1587,7 +1635,7 @@ Claude puts the developer instructions in the system prompt (`systemPrompt.appen
 cache holds the system prompt before the chat history, so one changed byte in it makes the next
 request write the whole history to the cache again (#20432). So for Claude, `ThreadLifecycle` sets
 `agentContextInTurns`, and `developerInstructionParts` takes the lines that depend on the agent's
-state out of the system prompt: the profile, the folders and access, the MCP app lines, the Vault,
+state out of the system prompt: the profile, About me and the rules for every agent, the folders and access, the MCP app lines, the Vault,
 the hosted disk, home skills, Computer Use, automation, quick acknowledgement and the co-author
 trailer. They go in the `agentContext` thread parameter. `TurnContext` sends them in an
 `<openbot_agent_context>` block with the next user message when the text is new or changed, and
@@ -1706,10 +1754,13 @@ id and no task, and the person who exported becomes the person who imports. Impo
 channels are marked read for the importing person.
 
 `InstanceTransferService` (`src/main/instance-transfer-service.ts`) writes the archive one file at a
-time, stored and not compressed, to `<name>.zip.part`, and renames it when it is complete. Import uses
-the same reader and checks as the agent import (`src/main/agent-archive.ts`): the file stays under a
-single-use token with the SHA-256 of its central directory, under 2 GB and 50,000 files, because the
-writer does not write ZIP64. `apply` first adds the custom providers that are missing. It never saves a custom ACP agent:
+time, stored and not compressed, to `<name>.zip.part`, and renames it when it is complete. The writer
+(`src/main/transfer-zip-writer.ts`) writes ZIP64 when the file needs it. It reads a file over 1 MiB
+from disk in parts of 1 MiB and gives it a ZIP64 local extra field, so it can write the sizes after
+the data. Older releases read these files, because their reader takes the sizes from the central
+directory. Import uses the same reader and checks as the agent import (`src/main/agent-archive.ts`):
+the file stays under a single-use token with the SHA-256 of its central directory, under 64 GB and
+500,000 files (`INSTANCE_TRANSFER_LIMITS`). `apply` first adds the custom providers that are missing. It never saves a custom ACP agent:
 a saved custom agent starts its command to list its models, so a warning names the agent and its command,
 and the user adds it again after checking it. The models of an added provider are not listed yet: a save does not wait for
 model discovery, and the provider has no key until the user enters it. So an agent on such a model starts

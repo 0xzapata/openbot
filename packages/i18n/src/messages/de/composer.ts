@@ -106,6 +106,10 @@ export const messages = {
   "composer.placeholder.message": "Nachricht an {name}",
   "composer.placeholder.messageAgent": "Nachricht an den Agenten",
   "composer.placeholder.answer": "Gib deine Antwort ein",
+  "composer.suggestion.key": "Tab",
+  "composer.suggestion.use": "Vorgeschlagene Nachricht verwenden",
+  "composer.suggestion.description":
+    "Vorgeschlagene Nachricht: {text}. Drücke Tab, um sie zu verwenden, oder Esc, um sie zu entfernen.",
   "composer.add.label": "Zur Anweisung hinzufügen",
   "composer.add.files": "Dateien anhängen",
   "composer.add.teach": "Aufgabe beibringen",
@@ -122,7 +126,7 @@ export const messages = {
     "Die Aufnahme wurde beim Limit von 10 Minuten beendet. Das Gesagte steht in der Nachricht.",
   "composer.voice.microphoneStopped": "Das Mikrofon hat aufgehört. Das bis dahin Gesagte steht in der Nachricht.",
   "composer.voice.languageNotice":
-    "Das Diktat kennt 25 europäische Sprachen, zum Beispiel Englisch. Andere Sprachen brauchen ein größeres Modell ({size}), und der Text erscheint erst nach dem Stoppen.",
+    "Das Diktat erkennt die Sprache selbst, in 25 europäischen Sprachen wie Englisch. Für eine andere Sprache, oder wenn deine Worte in der falschen Sprache erscheinen, verwende ein größeres Modell ({size}). Der Text erscheint dann erst nach dem Stoppen.",
   "composer.voice.languageNotice.action": "Ich spreche eine andere Sprache",
   "composer.send.saveQueued": "Nachricht in der Warteschlange speichern",
   "composer.send.voice": "Sprachnachricht senden",

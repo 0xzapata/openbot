@@ -55,6 +55,7 @@ import { messages as vault } from "./vault";
 import { messages as webClient } from "./webClient";
 import { messages as window } from "./window";
 import { messages as workflow } from "./workflow";
+import { messages as wrapped } from "./wrapped";
 
 export const en = {
   ...shared,
@@ -113,6 +114,7 @@ export const en = {
   ...crm,
   ...dashboard,
   ...email,
+  ...wrapped,
 } as const satisfies MessageCatalog;
 
 export type AppMessages = typeof en;

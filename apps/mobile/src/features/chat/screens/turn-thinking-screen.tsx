@@ -4,8 +4,6 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { Button, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import ArrowDown from "lucide-react-native/icons/arrow-down";
-import Puzzle from "lucide-react-native/icons/puzzle";
 import {
   memo,
   useCallback,
@@ -31,6 +29,7 @@ import Animated, {
 import { useQueryScope } from "@/features/auth/context/mobile-session-context";
 import { channelTaskActivities } from "@/features/channels/model/channel-task-actions";
 import { useRemoteChatContent } from "@/features/servers/model/use-remote-chat-content";
+import { useThreadOlderMessages } from "@/features/servers/model/use-thread-older-messages";
 import { useTurnStepLinesOf } from "@/features/workspace/components/use-agent-activity";
 import {
   useMobileWorkspaceActions,
@@ -41,6 +40,7 @@ import { SheetScrollView } from "@/shared/components/sheet-scroll-view";
 import { useReducedMotion } from "@/shared/lib/motion";
 import { isIOS } from "@/shared/lib/platform";
 import { useText } from "@/shared/lib/text";
+import { ArrowDown, Puzzle } from "@/shared/ui/icons";
 import { ChatMarkdown } from "../components/chat-markdown";
 import { turnDuration } from "../components/chat-turn-steps-row";
 import { firstParam, useAgentConversation } from "../components/use-conversation-message";
@@ -156,7 +156,7 @@ const TimelineStep = memo(
               streaming={step.streaming}
               finished={!step.streaming}
               animationEnabled={step.streaming}
-              selectable
+              selectable={isIOS || !step.streaming}
               linkFavicons={false}
               remoteContent={remoteContent}
             />
@@ -262,6 +262,13 @@ function useTurnConversation(agentId: string, serverId: string, taskId: string |
     queryKey: queryKeys.agentTasks(queryScope, serverId, agentId),
     queryFn: skipToken,
   });
+  const taskOlder = useThreadOlderMessages({
+    serverId,
+    agentId,
+    taskId: taskId ?? "",
+    snapshot: taskConversation.data,
+    enabled: taskId !== undefined && agentId !== "",
+  });
   if (taskId === undefined)
     return {
       messages: conversation?.messages ?? NO_MESSAGES,
@@ -272,12 +279,12 @@ function useTurnConversation(agentId: string, serverId: string, taskId: string |
       loadOlder,
     };
   return {
-    messages: taskConversation.data?.messages ?? NO_MESSAGES,
+    messages: taskOlder.messages ?? NO_MESSAGES,
     activeTurnId: tasks.data?.tasks.find((task) => task.id === taskId)?.activeTurnId ?? null,
-    hasOlder: false,
-    olderLoading: false,
-    olderError: false,
-    loadOlder,
+    hasOlder: taskOlder.hasOlder,
+    olderLoading: taskOlder.olderLoading,
+    olderError: taskOlder.olderError,
+    loadOlder: taskOlder.loadOlder,
   };
 }
 
@@ -401,8 +408,8 @@ export function TurnThinkingScreen() {
   const loadEarlierNow = useRef(loadEarlier);
   loadEarlierNow.current = loadEarlier;
   useEffect(() => {
-    if (needsEarlier && atTop.current) loadEarlierNow.current();
-  }, [needsEarlier]);
+    if (needsEarlier && !olderLoading && atTop.current) loadEarlierNow.current();
+  }, [needsEarlier, olderLoading]);
 
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentInset, contentSize, layoutMeasurement } = event.nativeEvent;

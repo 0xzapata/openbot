@@ -4,15 +4,6 @@ import { GlassView } from "expo-glass-effect";
 import { router, Stack, useIsFocused, useLocalSearchParams } from "expo-router";
 import { Button, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import ArrowLeft from "lucide-react-native/icons/arrow-left";
-import ChevronLeft from "lucide-react-native/icons/chevron-left";
-import ChevronRight from "lucide-react-native/icons/chevron-right";
-import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
-import CircleQuestionMark from "lucide-react-native/icons/circle-question-mark";
-import ClipboardList from "lucide-react-native/icons/clipboard-list";
-import Ellipsis from "lucide-react-native/icons/ellipsis";
-import Keyboard from "lucide-react-native/icons/keyboard";
-import Plus from "lucide-react-native/icons/plus";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
@@ -27,6 +18,7 @@ import Animated, { type CSSTransitionProperties, cubicBezier, FadeIn, FadeOut } 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
 import { BloubAvatar } from "@/features/agents/components/bloub-avatar";
+import { showFailureAlert } from "@/features/analytics/failure-reports";
 import { ChatGlassButton, ChatGlassIconButton } from "@/features/chat/components/chat-glass-icon-button";
 import {
   useAgentBrowserTab,
@@ -51,6 +43,17 @@ import { MIRROR_IN_RTL } from "@/shared/lib/text-direction";
 import { useAppForeground } from "@/shared/lib/use-app-foreground";
 import { useCloseScreen } from "@/shared/lib/use-close-screen";
 import { useLiquidGlass } from "@/shared/lib/use-liquid-glass";
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  CircleQuestionMark,
+  ClipboardList,
+  Ellipsis,
+  Keyboard,
+  Plus,
+} from "@/shared/ui/icons";
 import { BrowserHttpSignInCard } from "../components/browser-http-sign-in-card";
 import { BrowserKeyTarget, type BrowserKeyTargetHandle } from "../components/browser-key-target";
 import { BrowserLiveStage, type BrowserLiveStageHandle } from "../components/browser-live-stage";
@@ -264,9 +267,8 @@ function BrowserView({
     let text = "";
     try {
       text = await Clipboard.getStringAsync();
-    } catch {
-      void haptics.notification("error");
-      setNotice(t("mobile.browser.notice.pasteFailed"));
+    } catch (error) {
+      showFailureAlert(error, "browser", t("mobile.browser.notice.pasteFailed"));
       return;
     }
     if (!text) {
@@ -288,8 +290,8 @@ function BrowserView({
       await Clipboard.setStringAsync(text);
       void haptics.notification("success");
       setNotice(t("mobile.browser.notice.copied"));
-    } catch {
-      fail(t("mobile.browser.notice.copyFailed"));
+    } catch (error) {
+      showFailureAlert(error, "browser", t("mobile.browser.notice.copyFailed"));
     }
   };
 
@@ -308,8 +310,8 @@ function BrowserView({
       void haptics.notification("success");
       setNotice(t("mobile.browser.notice.copied"));
       return text;
-    } catch {
-      fail(t("mobile.browser.notice.copyFailed"));
+    } catch (error) {
+      showFailureAlert(error, "browser", t("mobile.browser.notice.copyFailed"));
       return null;
     }
   };
@@ -317,16 +319,16 @@ function BrowserView({
   const navigate = (direction: "back" | "forward") => {
     if (!tab) return;
     void haptics.impact("soft");
-    void controlBrowserTab(agent.serverId, { type: "navigate", tabId: tab.id, direction }).catch(() =>
-      fail(t("mobile.browser.notice.navigateFailed")),
+    void controlBrowserTab(agent.serverId, { type: "navigate", tabId: tab.id, direction }).catch((error: unknown) =>
+      showFailureAlert(error, "browser", t("mobile.browser.notice.navigateFailed")),
     );
   };
 
   const reload = () => {
     if (!tab) return;
     void haptics.impact("soft");
-    void controlBrowserTab(agent.serverId, { type: "reload", tabId: tab.id }).catch(() =>
-      fail(t("mobile.browser.notice.navigateFailed")),
+    void controlBrowserTab(agent.serverId, { type: "reload", tabId: tab.id }).catch((error: unknown) =>
+      showFailureAlert(error, "browser", t("mobile.browser.notice.navigateFailed")),
     );
   };
 
@@ -336,8 +338,8 @@ function BrowserView({
       return;
     }
     void haptics.impact("soft");
-    void controlBrowserTab(agent.serverId, { type: "load", tabId: tab.id, url }).catch(() =>
-      fail(t("mobile.browser.notice.navigateFailed")),
+    void controlBrowserTab(agent.serverId, { type: "load", tabId: tab.id, url }).catch((error: unknown) =>
+      showFailureAlert(error, "browser", t("mobile.browser.notice.navigateFailed")),
     );
   };
 
@@ -353,7 +355,9 @@ function BrowserView({
       });
       if (opened) onChooseTab(opened.id);
     } catch (error) {
-      fail(errorMessage(error, t("mobile.browser.notice.openTabFailed")));
+      const title = t("mobile.browser.notice.openTabFailed");
+      const reason = errorMessage(error, title);
+      showFailureAlert(error, "browser", title, reason === title ? undefined : reason);
     } finally {
       setOpeningTab(false);
     }
@@ -365,8 +369,8 @@ function BrowserView({
     try {
       await controlBrowserTab(agent.serverId, { type: "close", tabId: closedId });
       if (closedId === tab?.id) onChooseTab(next?.id);
-    } catch {
-      fail(t("mobile.browser.notice.closeTabFailed"));
+    } catch (error) {
+      showFailureAlert(error, "browser", t("mobile.browser.notice.closeTabFailed"));
     }
   };
 
@@ -427,9 +431,8 @@ function BrowserView({
       await respondToBrowserTakeover(agent.serverId, { requestId: takeover.requestId, decision: "complete" });
       void haptics.notification("success");
       closeBrowser();
-    } catch {
-      void haptics.notification("error");
-      setNotice(t("mobile.browser.notice.handBackFailed"));
+    } catch (error) {
+      showFailureAlert(error, "browser", t("mobile.browser.notice.handBackFailed"));
     }
   };
 

@@ -101,6 +101,9 @@ export const messages = {
   "composer.placeholder.message": "הודעה אל {name}",
   "composer.placeholder.messageAgent": "הודעה אל הסוכן",
   "composer.placeholder.answer": "הקלדת התשובה",
+  "composer.suggestion.key": "Tab",
+  "composer.suggestion.use": "שימוש בהודעה המוצעת",
+  "composer.suggestion.description": "הודעה מוצעת: {text}. יש ללחוץ על Tab כדי להשתמש בה, או על Esc כדי להסיר אותה.",
   "composer.add.label": "הוספה להנחיה",
   "composer.add.files": "צירוף קבצים",
   "composer.add.teach": "לימוד משימה",
@@ -116,7 +119,7 @@ export const messages = {
   "composer.voice.limitReached": "ההקלטה נעצרה במגבלה של 10 דקות. מה שנאמר נמצא בהודעה.",
   "composer.voice.microphoneStopped": "המיקרופון הפסיק לפעול. מה שנאמר עד אז נמצא בהודעה.",
   "composer.voice.languageNotice":
-    "ההכתבה מכירה 25 שפות אירופיות, כמו אנגלית. שפות אחרות צריכות מודל גדול יותר ({size}), והטקסט מופיע אחרי שעוצרים.",
+    "ההכתבה מזהה את השפה בעצמה, ב-25 שפות אירופיות כמו אנגלית. לשפה אחרת, או כשהמילים שלך יוצאות בשפה הלא נכונה, יש להשתמש במודל גדול יותר ({size}). הטקסט יופיע אז אחרי שעוצרים.",
   "composer.voice.languageNotice.action": "שפה אחרת",
   "composer.send.saveQueued": "שמירת ההודעה בתור",
   "composer.send.voice": "שליחת הודעה קולית",

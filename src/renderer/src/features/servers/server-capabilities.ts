@@ -54,6 +54,7 @@ export function serverSupportsCapability(
       capability === "vault-v1" ||
       capability === "crm-v1" ||
       capability === "email-v1" ||
+      capability === "email-multi-account-v1" ||
       capability === "email-templates-v1" ||
       capability === "email-domain-rules-v1" ||
       capability === "email-suggest-v1" ||
@@ -115,17 +116,22 @@ export function serverSupportsCapability(
       capability === "prompt-cache-ttl-v1" ||
       capability === "prompt-cache-ttl-pi-v1" ||
       capability === "cache-expiry-compaction-v1" ||
+      capability === "prompt-suggestion-v1" ||
       capability === "media-approval-credits-v1" ||
+      capability === "google-apps-usage-v1" ||
       capability === "model-visibility-v1" ||
       capability === "claude-api-key-v1" ||
       capability === "codex-api-key-v1" ||
       capability === "mistral-code-sign-in-v1" ||
       capability === "antigravity-code-sign-in-v1" ||
+      capability === "antigravity-account-code-sign-in-v1" ||
       capability === "host-personality-v1" ||
+      capability === "host-shared-instructions-v1" ||
       capability === "agent-access-v1" ||
       capability === "sidebar-folders-v1" ||
       capability === "library-folders-v1" ||
       capability === "server-audit-v1" ||
+      capability === "server-recap-v1" ||
       capability === "discord-access-v1" ||
       capability === "whatsapp-working-message-v1" ||
       capability === "whatsapp-status-reactions-v1" ||
@@ -195,6 +201,7 @@ export function serverSupportsCapability(
       capability === "agent-voices-v1" ||
       capability === "host-update-early-access-v1" ||
       capability === "dashboard-v1" ||
+      capability === "dashboard-pages-v1" ||
       capability === "provider-accounts-events-v1") &&
     server?.kind === "remote"
   ) {
@@ -217,6 +224,10 @@ export function serverSetsWebhookSenderSecret(server: ServerSummary | undefined)
 
 export function serverGivesWebhookSecretToAgent(server: ServerSummary | undefined): boolean {
   return serverCanAdminister(server, "webhook-agent-secret-v1");
+}
+
+export function serverSetsWebhookDomain(server: ServerSummary | undefined): boolean {
+  return serverCanAdminister(server, "webhook-domain-v1");
 }
 
 export function remoteMcpSignIn(server: ServerSummary | undefined): boolean {

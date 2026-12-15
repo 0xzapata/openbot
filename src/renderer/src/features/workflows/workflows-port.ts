@@ -1,6 +1,11 @@
 import { ATTACHMENT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type AgentAccessLevels,
+  type AgentTaskInput,
+  type ConversationSnapshot,
+  type DraftAttachment,
+  type EmailOverview,
+  type EmailSettings,
   MESSAGING_LIMITS,
   type OpenBotDesktopApi,
   type ServerSummary,
@@ -17,6 +22,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { ATTACHMENT_PREVIEW_CAPABILITY } from "@openbot/contracts/team-protocol/attachment-preview-v1";
 import { WORKFLOWS_SYNC_COLLECTION } from "@openbot/contracts/team-protocol/sync-collections";
+import { WORKFLOW_BUILDER_CAPABILITY } from "@openbot/contracts/team-protocol/workflow-builder-v1";
 import { WORKFLOW_FOLDERS_CAPABILITY } from "@openbot/contracts/team-protocol/workflow-folders-v1";
 import {
   WORKFLOW_PRESENCE_CAPABILITY,
@@ -26,6 +32,7 @@ import {
 } from "@openbot/contracts/team-protocol/workflow-presence-v1";
 import { WORKFLOWS_AGENT_FILES_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-agent-files-v1";
 import { WORKFLOWS_ANSWERS_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-answers-v1";
+import { WORKFLOWS_EMAIL_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-email-v1";
 import { WORKFLOWS_MEDIA_ACCOUNT_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-media-account-v1";
 import { WORKFLOWS_MEDIA_CLIPS_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-media-clips-v1";
 import { WORKFLOWS_MEDIA_SIZE_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-media-size-v1";
@@ -36,6 +43,7 @@ import { WORKFLOWS_STEP_SETTINGS_CAPABILITY } from "@openbot/contracts/team-prot
 import type {
   WorkflowChannel,
   WorkflowDiscordServer,
+  WorkflowEmailMailbox,
   WorkflowPlace,
   WorkflowSlackWorkspace,
   WorkflowTelegramChat,
@@ -47,6 +55,7 @@ import {
   hostGitHubConnectorPort,
 } from "../connectors/github-connector-port";
 import { serverCanAdminister, serverRoleCanAdminister, serverSupportsCapability } from "../servers/server-capabilities";
+import { isTaskEvent, type TaskEvent } from "../tasks/tasks-port";
 
 type WorkflowsApi = OpenBotDesktopApi["workflows"];
 type NoInputMethod = "list" | "githubCatalog" | "mediaProviders" | "mediaCredits" | "mediaCatalog" | "folders";
@@ -56,16 +65,28 @@ type BoundWorkflowsApi = {
   ) => ReturnType<WorkflowsApi[Name]>;
 } & { [Name in NoInputMethod]: () => ReturnType<WorkflowsApi[Name]> };
 
+interface WorkflowBuilderPort {
+  read(input: AgentTaskInput): Promise<ConversationSnapshot>;
+  stop(input: AgentTaskInput): Promise<void>;
+  onEvent(apply: (event: TaskEvent) => void, reload: () => void): () => void;
+  importFiles(files: readonly File[]): Promise<DraftAttachment[]>;
+  discardFile(attachmentId: string): Promise<void>;
+}
+
 export interface WorkflowHost {
   workflows: BoundWorkflowsApi;
-  onChanged(changed: (workflowId: string | null, agentId?: string) => void): () => void;
+  builderSupported(): boolean;
+  builder: WorkflowBuilderPort;
+  onChanged(changed: (workflowId: string | null, agentId?: string, fromSync?: boolean) => void): () => void;
   places(): Promise<WorkflowPlace[]>;
   channels(): Promise<WorkflowChannel[]>;
   discordServers(): Promise<WorkflowDiscordServer[]>;
   telegramChats(): Promise<WorkflowTelegramChat[]>;
   slackWorkspaces(): Promise<WorkflowSlackWorkspace[]>;
+  emailMailboxes(): Promise<WorkflowEmailMailbox[]>;
   agentLevels(): Promise<AgentAccessLevels | null>;
   githubSupported(): boolean;
+  githubManageSupported(): boolean;
   mediaSupported(): boolean;
   clipsSupported(): boolean;
   mediaAccountSupported(): boolean;
@@ -107,6 +128,31 @@ export function checkPicture(file: File, maxBytes: number, clips: boolean): stri
   if (!mimeType) throw new Error(t(clips ? "error.workflow.assetType" : "error.workflow.pictureType"));
   if (file.size > maxBytes) throw new Error(t("error.attachment.fileTooLarge"));
   return mimeType;
+}
+
+export async function workflowEmailMailboxes(
+  settings: () => Promise<EmailSettings>,
+  overview: () => Promise<EmailOverview>,
+): Promise<WorkflowEmailMailbox[]> {
+  if (!(await settings()).enabled) return [];
+  const { accounts, folders, rules, domainRules = [] } = await overview();
+  return accounts.map((account) => {
+    const watched = new Set(
+      [...rules, ...domainRules].filter((rule) => rule.accountId === account.id).map((rule) => rule.folderPath),
+    );
+    return {
+      accountId: account.id,
+      address: account.address,
+      folders: folders
+        .filter(
+          (folder) =>
+            folder.accountId === account.id &&
+            folder.selectable &&
+            (folder.role === "inbox" || folder.path.toUpperCase() === "INBOX" || watched.has(folder.path)),
+        )
+        .map((folder) => ({ path: folder.path, name: folder.name })),
+    };
+  });
 }
 
 export function keptPicture(fileId: string, file: File, mimeType: string, previewUrl: string | null): StoredFileRow {
@@ -216,6 +262,40 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
       folders: () => api().folders(serverId),
       folderAction: (action) => api().folderAction(action, serverId),
       setSpot: (input) => api().setSpot(input, serverId),
+      builderOpen: (input) => api().builderOpen(input, serverId),
+      builderSend: (input) => api().builderSend(input, serverId),
+      builderRuntime: (input) => api().builderRuntime(input, serverId),
+    },
+    builderSupported: () => local() || serverSupportsCapability(server(), WORKFLOW_BUILDER_CAPABILITY),
+    builder: {
+      read: (input) => window.openbot.agent.readTask(input, serverId),
+      stop: (input) => window.openbot.agent.stopTask(input, serverId),
+      onEvent(apply, reload) {
+        const unsubscribe = window.openbot.agent.onScopedEvent((scoped) => {
+          if (scoped.serverId === serverId && isTaskEvent(scoped.event)) apply(scoped.event);
+        });
+        let online = true;
+        const reconnect = window.openbot.servers.onEvent((servers) => {
+          const now = servers.some((entry) => entry.id === serverId && entry.state === "online");
+          if (now && !online) reload();
+          online = now;
+        });
+        return () => {
+          unsubscribe();
+          reconnect();
+        };
+      },
+      async importFiles(files) {
+        const data = await Promise.all(
+          files.map(async (file) => ({
+            name: file.name,
+            mimeType: file.type || "application/octet-stream",
+            bytes: new Uint8Array(await file.arrayBuffer()),
+          })),
+        );
+        return window.openbot.agent.importAttachmentData(data, serverId);
+      },
+      discardFile: (attachmentId) => window.openbot.agent.discardDraftAttachment(attachmentId, serverId),
     },
     onChanged(changed) {
       const unsubscribe = window.openbot.agent.onScopedEvent((scoped) => {
@@ -316,6 +396,13 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
           channels: option.places.map((place) => ({ id: place.id, name: place.name.replace(/^#/u, "") })),
         }));
     },
+    async emailMailboxes() {
+      if (!serverCanAdminister(server(), WORKFLOWS_EMAIL_CAPABILITY)) return [];
+      return workflowEmailMailboxes(
+        () => window.openbot.email.settings(serverId),
+        () => window.openbot.email.overview(serverId),
+      ).catch(() => []);
+    },
     async agentLevels() {
       if (local() || serverRoleCanAdminister(server())) return null;
       return (await window.openbot.hostAdmin.getAgentAccess(serverId)).mine;
@@ -340,6 +427,7 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
     downloadMedia: (attachmentId) =>
       window.openbot.agent.openAttachment({ attachmentId, action: "download" }, serverId),
     githubSupported,
+    githubManageSupported: () => githubSupported() && serverCanAdminister(server()),
     mediaSupported,
     clipsSupported,
     mediaAccountSupported,

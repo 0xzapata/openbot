@@ -1,6 +1,15 @@
 import { AGENT_MEMORY_CONTEXT_BUDGET_BYTES, essentialMemoryBytes } from "@openbot/contracts/agent-memory-context";
 import { agentProviderDescriptor } from "@openbot/contracts/agent-providers";
 import { feedbackSentIssue, feedbackWithdrawnItemType } from "@openbot/contracts/feedback";
+import {
+  GOOGLE_APPS_CALLS_PER_CREDIT,
+  GOOGLE_APPS_DEFAULT_LIMIT,
+  GOOGLE_APPS_FREE_CALLS,
+  type GoogleAppsUsage,
+  googleAppsMonth,
+  googleAppsMonthEnd,
+  parseGoogleAppsLimitUpdate,
+} from "@openbot/contracts/google-apps-usage";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type {
   AcpRegistryEntry,
@@ -12,12 +21,15 @@ import type {
   McpSignInApp,
   McpSignInAppState,
   ServerNotificationLevel,
+  WorkflowBuilderRuntime,
+  WorkflowBuilderSession,
 } from "@openbot/contracts/ipc";
 import {
   type AccountUsage,
   AGENT_DEFAULT_KEYS,
   AGENT_FOLDER_LIMIT,
   AGENT_INSTRUCTIONS_CHANGE_ITEM_TYPE,
+  AGENT_MEMORY_APP_NAMES,
   AGENT_WELCOME_ITEM_TYPE,
   type AgentAccessChange,
   type AgentBrowserProfile,
@@ -58,7 +70,9 @@ import {
   agentComputerUseEnabled,
   agentDefaultChoiceValues,
   agentExclusionCoverage,
+  agentExternalMemory,
   agentFolderCoverage,
+  agentMemoryChoice,
   agentMemoryEnabled,
   agentNewChatAllowed,
   agentQuickAcknowledgementEnabled,
@@ -90,6 +104,7 @@ import {
   type CustomProviderSummary,
   channelFolderCoverage,
   createMcpServerId,
+  type DashboardPageView,
   type DashboardSnapshot,
   DEFAULT_AGENT_ACCESS,
   DEFAULT_AGENT_DEFAULTS,
@@ -111,6 +126,7 @@ import {
   DEFAULT_MEDIA_APPROVAL_CREDITS_SETTING,
   DEFAULT_MEMORY_REVIEW_INTERVAL,
   DEFAULT_PROMPT_CACHE_TTL,
+  DEFAULT_PROMPT_SUGGESTIONS,
   DEFAULT_PROVIDER_ACCOUNT_ID,
   DEFAULT_PROVIDER_DETECTION_SETTINGS,
   DEFAULT_REMOTE_CHAT_CONTENT_PREFERENCE,
@@ -137,6 +153,7 @@ import {
   hostMemoryReview,
   hostRemoteChatContent,
   hostSkillLearning,
+  isAgentMemoryApp,
   isAgentMemoryLimit,
   isAgentSummary,
   isMemoryReviewInterval,
@@ -165,6 +182,7 @@ import {
   type PinnedMessagesSnapshot,
   PLAN_CONTINUATION_ITEM_TYPE,
   type PromptCacheTtlSetting,
+  type PromptSuggestionsSetting,
   type ProviderAccountStatus,
   type ProviderDetectionSettings,
   type ProviderEnvironment,
@@ -194,6 +212,7 @@ import {
   type ServerAuditEntry,
   type SetAgentAvatarInput,
   type SetMessageReactionInput,
+  type SetVoiceAudioInput,
   type SharedTable,
   SIDEBAR_PEOPLE_SECTION_ID,
   SIDEBAR_UNASSIGNED_SECTION_ID,
@@ -209,6 +228,7 @@ import {
   type UpdatePreference,
   type UpdateQueuedMessageInput,
   type UpdateStatus,
+  WORKFLOW_BUILDER_AGENT_ID,
   type WorkspaceDirectory,
   withAgentVoiceChange,
 } from "@openbot/contracts/ipc";
@@ -261,11 +281,13 @@ import { createMockContent } from "./mock-content";
 import { createMockCredits } from "./mock-credits";
 import { type MockCrmSeed, mockCrm } from "./mock-crm";
 import { createMockDashboard, MOCK_DASHBOARD } from "./mock-dashboard";
+import { createMockDashboardPages, mockDashboardPages } from "./mock-dashboard-pages";
 import { type MockEmailSeed, mockEmail, mockEmailDemo } from "./mock-email";
 import { createMockEvents } from "./mock-events";
 import { createMockGitHubConnector } from "./mock-github-connector";
 import { createMockHostAgentLimit } from "./mock-host-agent-limit";
 import { createMockHostPersonality } from "./mock-host-personality";
+import { createMockHostSharedInstructions } from "./mock-host-shared-instructions";
 import { createMockHostSignalHome } from "./mock-host-signal-home";
 import { createMockHostTimezone } from "./mock-host-timezone";
 import { createMockHostTurnLimits } from "./mock-host-turn-limits";
@@ -284,6 +306,7 @@ import { createMockReferral } from "./mock-referral";
 import { mockRoutineCalendar } from "./mock-routine-calendar";
 import { createMockRoutineFeed } from "./mock-routine-feed";
 import { type MockRoutineResultsOptions, mockRoutineResults } from "./mock-routine-results";
+import { DYNAMIC_DUO_PLAN, mockServerRecap } from "./mock-server-recap";
 import { applySidebarLayoutAction } from "./mock-sidebar-layout";
 import { createMockSkills, type MockSkillsOptions } from "./mock-skills";
 import { createMockStorage } from "./mock-storage";
@@ -326,12 +349,34 @@ export interface MockOpenBotOptions
   crm?: MockCrmSeed;
   email?: MockEmailSeed;
   dashboard?: DashboardSnapshot;
+  dashboardPages?: DashboardPageView[];
   customProviders?: CustomProviderSummary[];
   conversationReads?: Record<string, ConversationReadState>;
   runtimeSnapshot?: AgentRuntimeSnapshot;
   storyForeignAgent?: boolean;
   channels?: MockChannelSeed[];
   sidebarLayout?: SidebarLayoutSnapshot;
+  googleAppsUsage?: GoogleAppsUsage;
+}
+
+export function previewGoogleAppsUsage(changes: Partial<GoogleAppsUsage> = {}): GoogleAppsUsage {
+  const month = googleAppsMonth(new Date());
+  return {
+    month,
+    resetsAt: googleAppsMonthEnd(month),
+    freeCalls: GOOGLE_APPS_FREE_CALLS,
+    callsPerCredit: GOOGLE_APPS_CALLS_PER_CREDIT,
+    calls: { gmail: 900, calendar: 240, drive: 100 },
+    paidCredits: 15,
+    limitCredits: GOOGLE_APPS_DEFAULT_LIMIT,
+    stopped: null,
+    ...changes,
+  };
+}
+
+function googleAppsStopAfterLimit(usage: GoogleAppsUsage, limitCredits: number | null): GoogleAppsUsage["stopped"] {
+  if (usage.stopped !== "limit") return usage.stopped;
+  return limitCredits === null || limitCredits > usage.paidCredits ? null : "limit";
 }
 
 export interface MockSentMessage {
@@ -487,6 +532,7 @@ const PREVIEW_BROWSERS: ExternalLinkBrowsers = {
 
 const MOCK_MCP_TOOL_COUNTS: Record<string, number> = { "Local SQLite": 12, Linear: 1, Figma: 6 };
 const MOCK_MCP_SIGN_IN_URL = "https://mcp.granola.ai/mcp";
+const MOCK_THREAD_NAMING_MS = 2_400;
 
 export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBotControls {
   const appInfo = clone(options.appInfo ?? STORY_APP_INFO);
@@ -540,7 +586,10 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
   let promptCacheTtl: PromptCacheTtlSetting = { ...DEFAULT_PROMPT_CACHE_TTL };
   let claudeUserSetup: ClaudeUserSetupSetting = { ...DEFAULT_CLAUDE_USER_SETUP };
   let cacheExpiryCompaction: CacheExpiryCompactionSetting = { ...DEFAULT_CACHE_EXPIRY_COMPACTION };
+  let promptSuggestions: PromptSuggestionsSetting = { ...DEFAULT_PROMPT_SUGGESTIONS };
+  let voiceAudioProviders: string[] = [];
   let mediaApprovalCredits: MediaApprovalCreditsSetting = { ...DEFAULT_MEDIA_APPROVAL_CREDITS_SETTING };
+  let googleAppsUsage: GoogleAppsUsage = clone(options.googleAppsUsage ?? previewGoogleAppsUsage());
   let contextCompactionSizes: ContextCompactionSizes = {
     sizes: CONTEXT_COMPACTION_SIZE_PROVIDERS.map((provider) => ({
       provider,
@@ -1033,6 +1082,18 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     emitAgentEvent({ type: "agent-tasks-changed", snapshot: taskList(agentId) });
   }
 
+  function nameTaskLater(task: AgentTask, text: string): void {
+    const words = text.trim().split(/\s+/).slice(0, 5).join(" ");
+    if (!words) return;
+    task.naming = true;
+    setTimeout(() => {
+      if (!task.naming) return;
+      delete task.naming;
+      task.title = words.charAt(0).toUpperCase() + words.slice(1);
+      emitTasks(task.agentId);
+    }, MOCK_THREAD_NAMING_MS);
+  }
+
   const messagePins = new Map<string, { messageId: string; pinnedAt: string; pinnedBy: MessagePinner }[]>(
     Object.entries(clone(options.pinnedMessages ?? {})).map(([key, entries]) => [
       key,
@@ -1147,6 +1208,35 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     emitTasks(agentId);
     return task;
   }
+
+  const builderTasks = new Map<string, AgentTask>();
+  let builderRuntime: WorkflowBuilderRuntime = { provider: "codex", model: "gpt-6-luna", reasoningEffort: "low" };
+  const builderSession = (workflowId: string): WorkflowBuilderSession => {
+    const task = builderTasks.get(workflowId);
+    return { agentId: WORKFLOW_BUILDER_AGENT_ID, ...builderRuntime, task: task ? clone(task) : null };
+  };
+  const workflowBuilder = (
+    workflows: OpenBotDesktopApi["workflows"],
+  ): Pick<OpenBotDesktopApi["workflows"], "builderOpen" | "builderSend" | "builderRuntime"> => ({
+    builderOpen: async (input) => {
+      await workflows.get(input.workflowId);
+      return builderSession(input.workflowId);
+    },
+    builderSend: async (input) => {
+      const detail = await workflows.get(input.workflowId);
+      const existing = builderTasks.get(input.workflowId);
+      const task = existing ?? createTask(WORKFLOW_BUILDER_AGENT_ID, detail.summary.title);
+      builderTasks.set(input.workflowId, task);
+      if (task.closedAt) Object.assign(task, { closedAt: null, state: "idle" });
+      runTaskTurn(task, input.text);
+      return clone(task);
+    },
+    builderRuntime: async ({ workflowId, ...runtime }) => {
+      await workflows.get(workflowId);
+      builderRuntime = runtime;
+      return builderSession(workflowId);
+    },
+  });
 
   function runTaskTurn(task: AgentTask, text: string, replyToMessageId: string | null = null): QueuedMessageReceipt {
     if (task.closedAt) throw new Error(sourceText("error.backend.threadArchived"));
@@ -1374,6 +1464,11 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     }
   }
 
+  const { answer: answerDashboardPage, ...dashboardPagesStorage } = createMockDashboardPages(
+    options.dashboardPages ?? mockDashboardPages(),
+    () => emitAgentEvent({ type: "dashboard-pages-changed" }),
+  );
+
   const api: OpenBotDesktopApi = {
     getAppInfo: async () => clone(appInfo),
     getSetupState: async () => clone(setupState),
@@ -1485,6 +1580,23 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       setFrame: async () => undefined,
       onShown: () => () => undefined,
     },
+    screenAsk: {
+      configure: async () => "unavailable",
+      previewShortcut: async () => "unavailable",
+      open: async () => undefined,
+      takeSnapshot: async () => {
+        throw new Error("Screen selection requires the desktop app.");
+      },
+      ready: async () => undefined,
+      rememberDraft: async () => undefined,
+      setSending: async () => undefined,
+      showChat: async () => undefined,
+      openMainChat: async () => undefined,
+      onFocusChat: () => () => undefined,
+      onWatch: () => () => undefined,
+      publishReplies: async () => undefined,
+      onReplies: () => () => undefined,
+    },
     agentDock: {
       publishPresentation: async () => undefined,
       getPresentation: async () => null,
@@ -1496,6 +1608,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       setExtent: async () => undefined,
       setXWayland: async () => undefined,
       onCloseChat: () => () => undefined,
+      onScreenChat: () => () => undefined,
       listDisplays: async () => [{ id: 1, label: "Built-in Retina Display", primary: true, internal: true }],
       drag: async () => undefined,
       onMoved: () => () => undefined,
@@ -1509,6 +1622,8 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       publishPresentation: async (presentation) => {
         dynamicIslandPresentation = clone(presentation);
       },
+      requestPublishWake: async () => undefined,
+      onPublishWake: () => () => undefined,
       getPresentation: async () => clone(dynamicIslandPresentation),
       getBuiltInDisplayGeometry: async () => ({ width: 192, height: 32 }),
       openBrowserTakeover: async () => undefined,
@@ -1553,10 +1668,13 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     },
     computerUse: {
       getState: async () => computerUseState(),
+      hasScreenRecordingAccess: async () => grantedComputerUsePermissions.has("screen-recording"),
+      reopenPermissionPane: async () => undefined,
       openPermissionPane: async (permission) => {
         grantedComputerUsePermissions.add(permission);
         return computerUseState();
       },
+      setPermissionGuideVisible: async () => undefined,
       closePermissionHelp: async () => undefined,
       getPermissionApp: async () => null,
       startPermissionAppDrag: async () => undefined,
@@ -1771,11 +1889,14 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     providerRuntimes: mockProviderRuntimes.providerRuntimes,
     openUrl: async () => undefined,
     voice: mockVoice.voice,
-    workflows: mockWorkflows(
-      options.workflows ?? [],
-      (workflowId) => emitAgentEvent({ type: "workflows-changed", workflowId }),
-      () => emitAgentEvent({ type: "workflow-folders-changed" }),
-    ),
+    workflows: (() => {
+      const workflows = mockWorkflows(
+        options.workflows ?? [],
+        (workflowId) => emitAgentEvent({ type: "workflows-changed", workflowId }),
+        () => emitAgentEvent({ type: "workflow-folders-changed" }),
+      );
+      return { ...workflows, ...workflowBuilder(workflows) };
+    })(),
     crm: mockCrm(options.crm ?? {}, () => emitAgentEvent({ type: "crm-changed" })),
     email: mockEmail(options.email ?? mockEmailDemo(), (type) => emitAgentEvent({ type })),
     routineResults: mockRoutineResults(routines, options, (agentId) =>
@@ -2256,6 +2377,12 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         clone(serverId === storyForeignServerId ? withStoryForeignProvider(agentStatus) : agentStatus),
       getRuntimeSnapshot: async () => clone(runtimeSnapshot),
       getHostAnalytics: async (input) => mockHostAnalytics(input, agents),
+      getMemberMessageStats: async () => null,
+      getServerRecap: async () =>
+        mockServerRecap(
+          DYNAMIC_DUO_PLAN,
+          agents.map((agent) => ({ id: agent.id, name: agent.name })),
+        ),
       getAnalytics: async (input) => {
         const agent = agents.find((entry) => entry.id === input.agentId);
         if (!agent) throw new Error("Agent not found.");
@@ -2458,6 +2585,28 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         await api.agent.updateAgent(input);
         return api.agent.getAgentBuiltinMemory(input.agentId);
       },
+      getAgentMemorySource: async (agentId) => {
+        const agent = agents.find((candidate) => candidate.id === agentId);
+        if (!agent) throw new Error("Agent not found");
+        const source = agentExternalMemory(agent);
+        return {
+          memory: agentMemoryChoice(agent),
+          account: source
+            ? { mcpServerId: source.mcpServerId, name: AGENT_MEMORY_APP_NAMES[source.app], signedIn: true }
+            : null,
+        };
+      },
+      updateAgentMemorySource: async (input) => {
+        await api.agent.updateAgent({
+          agentId: input.agentId,
+          memory: input.memory !== "off",
+          memorySource:
+            isAgentMemoryApp(input.memory) && input.mcpServerId
+              ? { app: input.memory, mcpServerId: input.mcpServerId }
+              : null,
+        });
+        return api.agent.getAgentMemorySource(input.agentId);
+      },
       getAgentFastMode: async (agentId) => {
         const agent = agents.find((candidate) => candidate.id === agentId);
         if (!agent) throw new Error("Agent not found");
@@ -2537,6 +2686,10 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       listBrowserProxies: async () => ({ proxies: browserProxies, computers: [] }),
       getBrowserComputerSharing: async () => null,
       setBrowserComputerSharing: async () => {
+        throw new Error(sourceText("error.team.agentSettingsUnsupported"));
+      },
+      getComputerAccess: async () => null,
+      setComputerAccess: async () => {
         throw new Error(sourceText("error.team.agentSettingsUnsupported"));
       },
       saveBrowserProxy: async ({ proxyId, previousAddress, keepPassword, address }) => {
@@ -2832,6 +2985,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
           chatColor,
           liveVoice,
           spokenVoice,
+          memorySource,
           ...updates
         } = input;
         const updated: ClientAgentSummary = withAgentVoiceChange(
@@ -2854,6 +3008,8 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         else if (taskLimit) updated.taskLimit = taskLimit;
         if (chatColor === null) delete updated.chatColor;
         else if (chatColor) updated.chatColor = chatColor;
+        if (memorySource === null) delete updated.memorySource;
+        else if (memorySource) updated.memorySource = memorySource;
         if (updates.fastMode !== undefined && !(updates.fastMode && updates.ultrafast)) delete updated.ultrafast;
         if (!updated.fastMode) delete updated.ultrafast;
         agents = agents.map((agent) => (agent.id === updated.id ? updated : agent));
@@ -3225,7 +3381,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       openSharedFile: async (_input: OpenSharedFileInput) => undefined,
       openWorkspaceFile: async (_input: OpenWorkspaceFileInput) => undefined,
       previewSharedFile: async (input: OpenSharedFileInput) => mockFilePreview(input.path, "shared-file"),
-      releaseFilePreview: async () => undefined,
+      releaseFilePreview: async (url) => URL.revokeObjectURL(url),
       addPreviewPage: async () => null,
       previewWorkspaceFile: async (input: OpenWorkspaceFileInput) => {
         if (!/\.[^/]+$/u.test(input.path)) throw new Error("Workspace path is not a file.");
@@ -3237,6 +3393,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
           return runTaskTurn(findTask(input.agentId, input.taskId), input.text, input.replyToMessageId ?? null);
         const repeated = input.clientMessageId ? sentReceipts.get(input.clientMessageId) : undefined;
         if (repeated) return repeated;
+        answerDashboardPage(input.text);
         const messageId = `mock-message-${messageCounter++}`;
         const deliveryId = `mock-delivery-${messageCounter++}`;
         const turnId = `mock-turn-${messageCounter++}`;
@@ -3443,6 +3600,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       },
       startTask: async (input) => {
         const task = createTask(input.agentId, input.text);
+        nameTaskLater(task, input.text);
         runTaskTurn(task, input.text);
         return clone(task);
       },
@@ -3456,6 +3614,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         queues.set(input.agentId, queue);
         emitAgentEvent({ type: "queue-changed", snapshot: clone(queue) });
         const task = createTask(input.agentId, delivery.text);
+        nameTaskLater(task, delivery.text);
         runTaskTurn(task, delivery.text);
         return clone(task);
       },
@@ -3533,6 +3692,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       },
       renameTask: async (input) => {
         const task = findTask(input.agentId, input.taskId);
+        delete task.naming;
         Object.assign(task, { title: input.title, updatedAt: new Date().toISOString() });
         emitTasks(input.agentId);
       },
@@ -3818,6 +3978,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       ...hostTurnLimits,
       ...createMockHostAgentLimit(() => agents.length),
       ...createMockHostPersonality(),
+      ...createMockHostSharedInstructions(),
       getAgentMemoryLimit: async () => hostAgentMemoryLimit(agentMemoryLimit),
       setAgentMemoryLimit: async (limit) => {
         if (!isAgentMemoryLimit(limit)) throw new Error("Agent memory limit is required.");
@@ -3869,12 +4030,42 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         cacheExpiryCompaction = { enabled };
         return clone(cacheExpiryCompaction);
       },
+      getPromptSuggestions: async () => clone(promptSuggestions),
+      setPromptSuggestions: async (enabled) => {
+        if (typeof enabled !== "boolean") throw new Error("Invalid prompt suggestions setting.");
+        promptSuggestions = { enabled };
+        return clone(promptSuggestions);
+      },
+      getVoiceAudio: async () => ({
+        available: [...new Set(allModels().flatMap((model) => (model.hearsAudio ? [model.provider] : [])))],
+        enabled: [...voiceAudioProviders],
+      }),
+      setVoiceAudio: async ({ provider, enabled }: SetVoiceAudioInput) => {
+        voiceAudioProviders = enabled
+          ? [...new Set([...voiceAudioProviders, provider])]
+          : voiceAudioProviders.filter((candidate) => candidate !== provider);
+        return {
+          available: [...new Set(allModels().flatMap((model) => (model.hearsAudio ? [model.provider] : [])))],
+          enabled: [...voiceAudioProviders],
+        };
+      },
       getMediaApprovalCredits: async () => clone(mediaApprovalCredits),
       setMediaApprovalCredits: async (update) => {
         const parsed = parseMediaApprovalCreditsUpdate(update);
         if (!parsed) throw new Error("Invalid media approval credits.");
         mediaApprovalCredits = { ...mediaApprovalCredits, ...parsed };
         return clone(mediaApprovalCredits);
+      },
+      getGoogleAppsUsage: async () => clone(googleAppsUsage),
+      setGoogleAppsLimit: async (update) => {
+        const parsed = parseGoogleAppsLimitUpdate(update);
+        if (!parsed) throw new Error("Invalid Google apps limit.");
+        googleAppsUsage = {
+          ...googleAppsUsage,
+          limitCredits: parsed.limitCredits,
+          stopped: googleAppsStopAfterLimit(googleAppsUsage, parsed.limitCredits),
+        };
+        return clone(googleAppsUsage);
       },
       getClaudeUserSetup: async () => clone(claudeUserSetup),
       setClaudeUserSetup: async (enabled) => {
@@ -3965,6 +4156,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       ...createMockDashboard(options.dashboard ?? MOCK_DASHBOARD, (cards) =>
         emitAgentEvent({ type: "dashboard-changed", cards }),
       ),
+      ...dashboardPagesStorage,
     },
     agentImport: {
       choose: async () => clone(AGENT_IMPORT_PREVIEW),

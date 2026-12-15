@@ -8,12 +8,15 @@ import {
   type AgentSummary,
   agentAutomationAllowed,
   agentComputerUseEnabled,
-  agentMemoryEnabled,
+  agentMemoryChoice,
+  agentOpenBotMemoryActive,
   agentProviderDescriptor,
   agentQuickAcknowledgementEnabled,
   COMPUTER_USE_MCP_SERVER_ID,
   DEFAULT_RESPONSE_STYLE,
+  EMPTY_HOST_SHARED_INSTRUCTIONS,
   GITHUB_CONNECTOR_MCP_SERVER_ID,
+  type HostSharedInstructions,
   type McpServerConfig,
   type ResponseStyle,
   workspaceAccessEnforced,
@@ -24,7 +27,7 @@ import { createOpenBotLogger } from "@openbot/logging";
 import { Deferred, Effect, Result, Schema, Semaphore } from "effect";
 import { type AgentClient, type AgentProvider, ProviderStoppedError } from "../agent-client";
 import type { AgentStore } from "../agent-store";
-import { codexTakesDynamicSubagentTools, codexTakesMcpToolListChanged } from "../cli";
+import { codexCompactsInBackground, codexTakesDynamicSubagentTools, codexTakesMcpToolListChanged } from "../cli";
 import type { ProviderSession } from "../database/provider-sessions";
 import { providerCheckTimeoutMs } from "../disk-restore";
 import { causeHelpers } from "../effect-boundary";
@@ -115,6 +118,17 @@ const RUNTIME_RELOADED_ON_RESUME: ReadonlySet<AgentProvider> = new Set(["claude"
 
 export type RuntimeRefreshTiming = "now" | "after-background-work";
 
+type ProviderSessionStartReason =
+  | "configuration-change"
+  | "missing-session"
+  | "retired-session"
+  | "provider-switch"
+  | "new-session";
+
+const SESSION_START_LIMIT = 256;
+
+export type SessionStart = "loaded" | "reopened" | "resumed" | "routine-session" | ProviderSessionStartReason;
+
 type CodexToolApprovals = Array<[string, DynamicRecord]>;
 const SESSION_NAME_PREFIX = "OpenBot · ";
 
@@ -135,11 +149,15 @@ export const CODEX_FEATURES_CONFIG = {
   "features.request_permissions_tool": false,
   "features.multi_agent_v2_dynamic_tools": true,
   "features.mcp_tool_list_changed": true,
+  "features.async_compaction": true,
 } as const;
 
 function codexFeaturesConfig(cliVersion: string | undefined) {
-  if (cliVersion === undefined || codexTakesMcpToolListChanged(cliVersion)) return CODEX_FEATURES_CONFIG;
-  const { "features.mcp_tool_list_changed": _unknownBeforeCodex164, ...featuresBeforeCodex164 } = CODEX_FEATURES_CONFIG;
+  if (cliVersion === undefined || codexCompactsInBackground(cliVersion)) return CODEX_FEATURES_CONFIG;
+  const { "features.async_compaction": _untestedBeforeCodex174, ...featuresBeforeCodex174 } = CODEX_FEATURES_CONFIG;
+  if (codexTakesMcpToolListChanged(cliVersion)) return featuresBeforeCodex174;
+  const { "features.mcp_tool_list_changed": _unknownBeforeCodex164, ...featuresBeforeCodex164 } =
+    featuresBeforeCodex174;
   if (codexTakesDynamicSubagentTools(cliVersion)) return featuresBeforeCodex164;
   const { "features.multi_agent_v2_dynamic_tools": _unknownBeforeCodex162, ...knownFeatures } = featuresBeforeCodex164;
   return knownFeatures;
@@ -217,6 +235,7 @@ export interface ThreadLifecycleOptions {
   computerUseInputRefused?: () => boolean;
   computerUseForegroundInput?: boolean;
   responseStyle?: () => ResponseStyle;
+  sharedInstructions?: () => HostSharedInstructions;
   memoryReview?: () => boolean;
   skillRevision?: () => boolean;
   sectionTeammates?: (agentId: string) => SectionTeammates | null;
@@ -253,6 +272,7 @@ export class ThreadLifecycle {
   readonly #computerUseInputRefused: () => boolean;
   readonly #computerUseForegroundInput: boolean;
   readonly #responseStyle: () => ResponseStyle;
+  readonly #sharedInstructions: () => HostSharedInstructions;
   readonly #memoryReview: () => boolean;
   readonly #skillRevision: () => boolean;
   readonly #sectionTeammates: (agentId: string) => SectionTeammates | null;
@@ -272,6 +292,7 @@ export class ThreadLifecycle {
   readonly #pendingStarts = new Map<string, number>();
   readonly #pendingMainStarts = new Map<string, number>();
   readonly #idleReleases = new Map<string, Deferred.Deferred<void>>();
+  readonly #turnSessionStarts = new Map<string, SessionStart>();
 
   constructor(options: ThreadLifecycleOptions) {
     this.#store = options.store;
@@ -300,6 +321,7 @@ export class ThreadLifecycle {
     this.#computerUseInputRefused = options.computerUseInputRefused ?? (() => false);
     this.#computerUseForegroundInput = options.computerUseForegroundInput ?? false;
     this.#responseStyle = options.responseStyle ?? (() => DEFAULT_RESPONSE_STYLE);
+    this.#sharedInstructions = options.sharedInstructions ?? (() => EMPTY_HOST_SHARED_INSTRUCTIONS);
     this.#memoryReview = options.memoryReview ?? (() => false);
     this.#skillRevision = options.skillRevision ?? (() => false);
     this.#sectionTeammates = options.sectionTeammates ?? (() => null);
@@ -480,6 +502,7 @@ export class ThreadLifecycle {
     this.#mcpRuntimeRefreshes.clear();
     this.#pendingStarts.clear();
     this.#pendingMainStarts.clear();
+    this.#turnSessionStarts.clear();
   }
 
   readonly ensureThread = Effect.fn("ThreadLifecycle.ensureThread")(function* (
@@ -542,12 +565,30 @@ export class ThreadLifecycle {
           this.#hooks.logRecovery(currentAgent.id, client.provider, "replaced");
           return replacement;
         }
-      }
+      } else
+        this.#keepSessionStart(
+          session.externalSessionId,
+          client.threadOpen?.(session.externalSessionId) === false ? "reopened" : "loaded",
+        );
       this.#conversation.bindThread(session.externalSessionId, agent.id, publicThreadId);
       return session.externalSessionId;
     }
     return yield* this.startProviderThread(currentAgent, client, publicThreadId);
   }, Effect.uninterruptible).bind(this);
+
+  takeSessionStart(externalThreadId: string): SessionStart | null {
+    const start = this.#turnSessionStarts.get(externalThreadId) ?? null;
+    this.#turnSessionStarts.delete(externalThreadId);
+    return start;
+  }
+
+  #keepSessionStart(externalThreadId: string, start: SessionStart): void {
+    this.#turnSessionStarts.delete(externalThreadId);
+    this.#turnSessionStarts.set(externalThreadId, start);
+    const oldest = this.#turnSessionStarts.keys().next();
+    if (this.#turnSessionStarts.size > SESSION_START_LIMIT && !oldest.done)
+      this.#turnSessionStarts.delete(oldest.value);
+  }
 
   holdRuntimeRefresh(agentId: string, sideThread = false): () => void {
     const counts = sideThread ? [this.#pendingStarts] : [this.#pendingStarts, this.#pendingMainStarts];
@@ -613,7 +654,7 @@ export class ThreadLifecycle {
     agent: AgentSummary,
     client: AgentClient,
     publicThreadId: string,
-    reason?: "configuration-change" | "missing-session",
+    reason?: Extract<ProviderSessionStartReason, "configuration-change" | "missing-session">,
   ) {
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => this.holdRuntimeRefresh(agent.id, this.#conversation.isSideThread(publicThreadId))),
@@ -701,6 +742,7 @@ export class ThreadLifecycle {
     this.#conversation.bindThread(externalThreadId, owner.id, publicThreadId);
     this.#conversation.markThreadLoaded(externalThreadId, client);
     this.#conversation.registerRoutineSession(owner.id, externalThreadId);
+    this.#keepSessionStart(externalThreadId, "routine-session");
     if (handoff) this.#pendingHandoffs.set(externalThreadId, handoff);
     return externalThreadId;
   }, Effect.uninterruptible).bind(this);
@@ -713,6 +755,7 @@ export class ThreadLifecycle {
     if (!this.#conversation.isRoutineSession(externalThreadId)) return;
     this.#conversation.forgetRoutineSession(externalThreadId);
     const client = this.#conversation.openClientFor(externalThreadId);
+    if (archive && client) yield* this.#deleteRoutineSession(client, externalThreadId);
     yield* this.#releaseProviderSession(externalThreadId, client);
     if (archive && client) yield* this.#archiveSession(client, externalThreadId);
     this.#hooks.endThreadWork(externalThreadId);
@@ -829,7 +872,7 @@ export class ThreadLifecycle {
     owner: AgentSummary,
     client: AgentClient,
     publicThreadId: string,
-    reason?: "configuration-change" | "missing-session",
+    reason?: Extract<ProviderSessionStartReason, "configuration-change" | "missing-session">,
   ) {
     const givenContext = yield* this.#turnContextKey(owner, client);
     const { agent, mcpServers, toolRuntimes, own, environment, proxy, instructionsFile, params } =
@@ -837,7 +880,7 @@ export class ThreadLifecycle {
     const mcpSet = this.#mcpSetFingerprint(mcpServers, toolRuntimes);
     const sessions = this.#store.database.listProviderSessions(publicThreadId);
     const previousSession = sessions.at(-1);
-    const startReason =
+    const startReason: ProviderSessionStartReason =
       reason ??
       (previousSession
         ? previousSession.provider === client.provider
@@ -859,6 +902,7 @@ export class ThreadLifecycle {
     this.#sessionStarts.set(key, count);
     logger.info("Started a provider session.", { provider: client.provider, reason: startReason, count });
     const externalThreadId = response.thread.id;
+    this.#keepSessionStart(externalThreadId, startReason);
     const prepared = yield* Effect.result(
       Effect.gen({ self: this }, function* () {
         if (client.provider === "codex") {
@@ -922,6 +966,24 @@ export class ThreadLifecycle {
     externalThreadId: string,
   ) {
     yield* this.#archiveRetries.archive(client, externalThreadId);
+  }, Effect.uninterruptible);
+
+  readonly #deleteRoutineSession = Effect.fn("ThreadLifecycle.deleteRoutineSession")(function* (
+    this: ThreadLifecycle,
+    client: AgentClient,
+    externalThreadId: string,
+  ) {
+    if (!client.deleteThread) return;
+    yield* client.deleteThread(externalThreadId).pipe(
+      Effect.catch((failure) =>
+        Effect.sync(() =>
+          logger.warn("Could not delete a routine provider session.", {
+            provider: client.provider,
+            error: failure.cause,
+          }),
+        ),
+      ),
+    );
   }, Effect.uninterruptible);
 
   readonly #nameSession = Effect.fn("ThreadLifecycle.nameSession")(function* (
@@ -1145,7 +1207,7 @@ export class ThreadLifecycle {
           ...(instructionsFile.found?.text ? [["instructions", instructionsFile.found.text]] : []),
           ...(catalogCommands.length > 0 ? [["catalog-commands", ...catalogCommands]] : []),
           "codex-computer-use-off",
-          ...(agentMemoryEnabled(agent) ? [] : ["memory-off"]),
+          ...(agentOpenBotMemoryActive(agent) ? [] : [`memory-${agentMemoryChoice(agent)}`]),
         ]),
       )
       .digest("hex");
@@ -1367,7 +1429,7 @@ export class ThreadLifecycle {
     sharedRoot = this.#store.sharedRoot,
     folders?: readonly string[],
   ): DynamicRecord {
-    const memoryEnabled = agentMemoryEnabled(agent);
+    const memoryEnabled = agentOpenBotMemoryActive(agent);
     const memories = memoryEnabled ? this.#memories.essentialFor(agent.id) : [];
     const mcpToolsByToolCall = mcpToolCallFallback(client, agent.model);
     const options = {
@@ -1385,6 +1447,7 @@ export class ThreadLifecycle {
       computerUseInputRefused: this.#computerUseInputRefused(),
       computerUseForegroundInput: this.#computerUseForegroundInput,
       responseStyle: this.#responseStyle(),
+      sharedInstructions: this.#sharedInstructions(),
       memoryReview: this.#memoryReview(),
       skillRevision: this.#skillRevision(),
       memoryLimit: this.#memories.limit(),
@@ -1574,6 +1637,7 @@ export class ThreadLifecycle {
     } else response = resumed.success;
     this.#rememberTurnContext(client, externalThreadId, givenContext);
     this.#conversation.markThreadLoaded(externalThreadId, client);
+    this.#keepSessionStart(externalThreadId, "resumed");
     yield* this.#nameSession(client, externalThreadId, agent, getString(getRecord(response, "thread"), "name"));
     yield* this.#archiveRetries.retry(client);
   }).bind(this);
@@ -1604,13 +1668,12 @@ export class ThreadLifecycle {
     );
   }
 
-  readonly loadSessionForCompaction = Effect.fn("ThreadLifecycle.loadSessionForCompaction")(function* (
+  readonly loadExistingSession = Effect.fn("ThreadLifecycle.loadExistingSession")(function* (
     this: ThreadLifecycle,
     agentId: string,
     client: AgentClient,
     externalThreadId: string,
   ) {
-    if (this.#conversation.openClientFor(externalThreadId) === client) return true;
     const agent = this.#store.list().find((candidate) => candidate.id === agentId);
     if (!agent) return false;
     const publicThreadId = this.#conversation.publicThreadId(agentId, externalThreadId);
@@ -1712,10 +1775,14 @@ export class ThreadLifecycle {
     }
   }, Effect.uninterruptible).bind(this);
 
-  mainRunsBackgroundWork(agent: AgentSummary): Effect.Effect<boolean> {
-    if (agent.threadId === null) return Effect.succeed(false);
-    return this.#runsBackgroundWork(agent.threadId, RUNTIME_RELOADED_ON_RESUME);
-  }
+  readonly runsBackgroundWorkIn = Effect.fn("ThreadLifecycle.runsBackgroundWorkIn")(function* (
+    this: ThreadLifecycle,
+    threadIds: readonly string[],
+  ) {
+    for (const threadId of threadIds)
+      if (yield* this.#runsBackgroundWork(threadId, RUNTIME_RELOADED_ON_RESUME)) return true;
+    return false;
+  }).bind(this);
 
   readonly #runsBackgroundWork = Effect.fn("ThreadLifecycle.runsBackgroundWork")(function* (
     this: ThreadLifecycle,

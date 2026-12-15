@@ -7,7 +7,6 @@ import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type {
   AgentApproval,
   AgentTask,
-  AgentTaskInput,
   AgentTasksSnapshot,
   AttachmentDataInput,
   AttachmentSummary,
@@ -21,7 +20,12 @@ import { retryOperationIds } from "@openbot/team-client/retry-operation-id";
 import type { AgentMessage, AgentProfile } from "@openbot/ui/data";
 import type { AgentTaskWait } from "@openbot/ui/features/conversation/AgentTasks";
 import type { AttachmentDownloads, AttachmentMediaSource } from "@openbot/ui/features/conversation/AttachmentCards";
-import type { ComposerPasteResult, ComposerSelection } from "@openbot/ui/features/conversation/ComposerEditor";
+import {
+  type ComposerPasteResult,
+  type ComposerSelection,
+  insertAtSelection,
+  insertPastedText,
+} from "@openbot/ui/features/conversation/ComposerEditor";
 import type { MediaApprovalControls } from "@openbot/ui/features/conversation/MediaApprovalCard";
 import type { SendShortcut } from "@openbot/ui/features/conversation/send-shortcut";
 import { AgentThreadView, type AgentThreadVoice } from "@openbot/ui/features/conversation/threads/AgentThreadView";
@@ -47,10 +51,11 @@ import { toAgentMessages } from "../../app-message-projection";
 import { useChatBubbleStyle } from "../../chat-bubble-style-preference";
 import { readPanelWidth, savePanelWidth } from "../../components/panel-width-storage";
 import { usePlatform } from "../../platform";
+import type { AgentTasks } from "../agent-tasks/agent-tasks-state";
 import { readAgentSelection, writeAgentSelection } from "../agents/agent-selection";
-import { insertAtSelection, insertPastedText, rowAttachments } from "../conversation/composer-draft";
+import { rowAttachments } from "../conversation/composer-draft";
 import { latestVisibleAgentMessageId } from "../conversation/conversation-read-state";
-import { naturalThreadRows } from "../conversation/narration-rows";
+import { classicThreadRows, naturalThreadRows } from "../conversation/narration-rows";
 import { importPastedFiles, type PastePreview, pastePreviewTracker } from "../conversation/stores/composer-actions";
 import { createThreadQuestionCard } from "../conversation/ThreadQuestionCard";
 import { createTurnSteps } from "../conversation/turn-steps";
@@ -106,7 +111,7 @@ interface TasksViewProps {
   onRespondApproval: (approval: AgentApproval, decision: "accept" | "decline") => Promise<boolean>;
   mediaApproval?: MediaApprovalControls | undefined;
   approvalCard?: ((approval: AgentApproval) => JSX.Element | undefined) | undefined;
-  onRead?: ((input: AgentTaskInput, messageId: string) => void) | undefined;
+  taskReadHandler?: AgentTasks["taskReadHandler"] | undefined;
   waitsForAnswer?: ((task: AgentTask) => boolean) | undefined;
   onOpenInChat?: ((task: AgentTask) => void) | undefined;
   sendShortcut?: SendShortcut | undefined;
@@ -712,20 +717,17 @@ export function TasksView(props: TasksViewProps) {
       return current && !current.id.startsWith("pending:") ? current : null;
     };
     const owner = () => agentOf(task()?.agentId ?? "");
-    const messages = createProjection<AgentMessage[]>(
-      () => {
-        const conversation = state.conversations[taskId];
-        const shown = conversation?.messages.filter((message) => message.questionPrompt?.resolution !== null);
-        return shown ? toAgentMessages(shown, task()?.agentId) : [];
-      },
-      [],
-      { key: "id" },
-    );
+    const convertedMessages = createMemo(() => {
+      const conversation = state.conversations[taskId];
+      const shown = conversation?.messages.filter((message) => message.questionPrompt?.resolution !== null);
+      return shown ? toAgentMessages(shown, task()?.agentId) : [];
+    });
+    const messages = createProjection<AgentMessage[]>(() => convertedMessages(), [], { key: "id" });
     const streamHeld = createTurnStreamHold(() => hosted()?.activeTurnId);
     const shownMessages = createMemo(() =>
       props.responseStyle === "natural"
         ? naturalThreadRows(messages, (owner() ?? props.agents[0])?.provider, streamHeld)
-        : messages,
+        : classicThreadRows(messages, (owner() ?? props.agents[0])?.provider),
     );
     const questionCard = createThreadQuestionCard({
       agents: () => props.agents,
@@ -771,9 +773,14 @@ export function TasksView(props: TasksViewProps) {
       return <TaskAnswerCard agentName={agentName} onAnswer={chatAction()} />;
     };
     createEffect(
-      () => ({ target: input(), messageId: appFocused() ? latestVisibleAgentMessageId(messages) : null }),
-      ({ target, messageId }) => {
-        if (target && messageId) props.onRead?.(target, messageId);
+      () => {
+        const target = input();
+        if (!target || !appFocused()) return null;
+        const messageId = latestVisibleAgentMessageId(messages);
+        return messageId ? { messageId, read: props.taskReadHandler?.(target.agentId, target.taskId) } : null;
+      },
+      (latest) => {
+        latest?.read?.(latest.messageId);
       },
     );
     const panelVoice = voice && taskVoice(voice, taskId);

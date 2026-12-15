@@ -80,7 +80,7 @@ export const messages = {
   "mobile.settings.sessions.title": "الأجهزة المسجّلة الدخول",
   "mobile.settings.sessions.loading": "جارٍ تحميل الجلسات…",
   "mobile.settings.sessions.refresh": "تحديث الجلسات",
-  "mobile.settings.sessions.updateFailed": "تعذّر تحديث جلسات الحساب. حدّث الصفحة وأعد المحاولة.",
+  "mobile.settings.sessions.loadFailed": "تعذّر تحميل الأجهزة المسجّل دخولها.",
   "mobile.settings.sessions.empty": "لا جلسات حساب نشطة.",
   "mobile.settings.sessions.row": "{kind} · آخر نشاط {date}",
   "mobile.settings.sessions.rowCurrent": "{kind} · آخر نشاط {date} · هذا الجهاز",
@@ -89,8 +89,11 @@ export const messages = {
   "mobile.settings.sessions.disconnectBody":
     "ينهي هذا أيضًا الاتصالات البعيدة النشطة للحساب. يمكن للجهاز تسجيل الدخول مرة أخرى.",
   "mobile.settings.sessions.disconnect": "قطع الاتصال",
+  "mobile.settings.sessions.disconnectFailed": "تعذّر فصل الجهاز.",
   "mobile.settings.dictation.footer":
     "اللغة التي تتحدث بها إلى أداة التعرّف في الهاتف، في المحادثة الصوتية وعند الإملاء. يستخدم الخيار التلقائي لغة لوحة المفاتيح التي تكتب بها، ثم أول لغة مدعومة في إعدادات هاتفك.",
+  "mobile.settings.dictation.serviceFooter":
+    "اللغة التي تتحدث بها، في المحادثة الصوتية وعند الإملاء. مع الخيار التلقائي تكتشف خدمة الكلام اللغة بنفسها.",
   "mobile.settings.dictation.automatic": "تلقائي",
   "mobile.settings.appearance.title": "المظهر",
   "mobile.settings.appearance.footer": "يتبع خيار النظام مظهر جهازك.",
@@ -128,7 +131,7 @@ export const messages = {
   "mobile.settings.appearance.messageColorSaturation": "التشبع",
   "mobile.settings.appearance.messageColorLightness": "الإضاءة",
   "mobile.settings.appearance.messageColorFooter":
-    "مع لون الوكيل، تستخدم رسائلك في دردشة وكيل لون ذلك الوكيل. مع اللون المخصص، تستخدم رسائلك في كل الدردشات اللون الذي تختاره. يتغير لون النص ليبقى سهل القراءة.",
+    "مع لون الوكيل، تستخدم رسائلك في دردشة وكيل لون ذلك الوكيل. مع اللون المخصص، تستخدم رسائلك في كل الدردشات اللون الذي تختاره. اللون المخصص هو لون الدردشة في حسابك: تراه أجهزتك الأخرى والأشخاص على خوادمك أيضًا. يتغير لون النص ليبقى سهل القراءة.",
   "mobile.settings.appearance.bubbleStyle": "نمط الفقاعات",
   "mobile.settings.appearance.bubbleStyleSolid": "مصمت",
   "mobile.settings.appearance.bubbleStyleTint": "خفيف",
@@ -290,7 +293,6 @@ export const messages = {
   "mobile.settings.notificationRules.channels": "القنوات",
   "mobile.settings.notificationRules.offline": "غير متصل",
   "mobile.settings.notificationRules.loadFailed": "تعذّر تحميل إعدادات الإشعارات في {server}.",
-  "mobile.settings.notificationRules.retry": "إعادة المحاولة",
   "mobile.settings.notificationRules.devicesTitle": "بين الأجهزة",
   "mobile.settings.notificationRules.awayOnly": "أرسل إلى هاتفي فقط عندما أكون بعيدًا",
   "mobile.settings.notificationRules.awayOnlyHint": "أثناء استخدامك للكمبيوتر، يبقى هاتفك صامتًا.",
@@ -456,6 +458,7 @@ export const messages = {
   "mobile.settings.voice.unavailable":
     "لا يستطيع هذا الإصدار من التطبيق قراءة الردود بصوت عالٍ. حدّث التطبيق لاستخدام المحادثة الصوتية.",
   "mobile.settings.voice.removeFailed": "تعذّرت الإزالة. أعد المحاولة.",
+  "mobile.settings.voice.models.chooseFailed": "تعذّر التبديل إلى هذا النموذج. أعد المحاولة.",
   "mobile.settings.voice.engine.title": "صوت الرد",
   "mobile.settings.voice.engine.supertonic": "Supertonic 3",
   "mobile.settings.voice.supertonic.title": "Supertonic 3",
@@ -521,6 +524,8 @@ export const messages = {
     "في المحادثة الصوتية، تكلّم أثناء رد الوكيل لإيقاف الرد، فيستمع إليك الوكيل. إذا أصدرت صوتًا قصيرًا فقط، يستمر الرد. يعمل ذلك مع سماعات الرأس، أو مع مكبر الصوت عندما يستطيع الهاتف إلغاء الصدى.",
   "mobile.settings.voice.languages.title": "اللغات المفضلة",
   "mobile.settings.voice.languages.rowFooter": "تظهر النماذج التي تعرف هذه اللغات جيدًا أولًا في صفحات النماذج، كمقترحة.",
+  "mobile.settings.voice.languages.rowFooterDictation":
+    "تظهر النماذج التي تعرف هذه اللغات جيدًا أولًا في صفحات النماذج، كمقترحة. لتحديد اللغة التي تتحدث بها، استخدم «لغة الإملاء».",
   "mobile.settings.voice.languages.search": "ابحث عن لغات",
   "mobile.settings.voice.languages.chosen": "لغاتك",
   "mobile.settings.voice.languages.all": "كل اللغات",
@@ -636,13 +641,9 @@ export const messages = {
   "mobile.settings.voice.server.removeFailed": "تعذّرت إزالة خادم الصوت.",
   "mobile.settings.voice.elevenLabs.recognitionFooter":
     "يبث OpenBot كلامك إلى ElevenLabs باستخدام رمز مميز للاستخدام مرة واحدة، وتُصدر ElevenLabs الفاتورة على حسابك. يبقى المفتاح على هذا الهاتف.",
-  "mobile.settings.agents.title": "الوكلاء",
-  "mobile.settings.agents.serversFooter": "اختر خادمًا. تظهر هنا فقط الخوادم التي أنت مالكها أو مشرف فيها.",
   "mobile.settings.agents.offline": "اتصل بهذا الخادم لتغيير إعدادات وكلائه.",
   "mobile.settings.agents.loadFailed": "تعذّرت قراءة الوكلاء.",
   "mobile.settings.agents.defaults": "الإعدادات الافتراضية",
-  "mobile.settings.agents.defaultsFooter": "يتبع الوكلاء هذه الإعدادات الافتراضية، ما لم تغيّرها لوكيل.",
-  "mobile.settings.agents.value": "الافتراضي: {value}",
   "mobile.settings.agents.on": "مفعّل",
   "mobile.settings.agents.off": "متوقف",
   "mobile.settings.agents.count": "{on} من {total} مفعّل",
@@ -765,7 +766,8 @@ export const messages = {
   "mobile.settings.invite.loadFailed": "تعذّر تحميل رابط دعوتك.",
   "mobile.settings.invite.unavailable": "روابط الدعوة غير متاحة على خادم الحسابات هذا.",
   "mobile.settings.voice.cues.title": "أصوات البدء والانتهاء",
-  "mobile.settings.voice.cues.footer": "شغّل صوتًا قصيرًا عند بدء المحادثة الصوتية وعند انتهائها.",
+  "mobile.settings.voice.cues.footer":
+    "شغّل صوتًا قصيرًا عند بدء المحادثة الصوتية وعند انتهائها، وفي كل مرة يحين فيها دورك للتحدث.",
   "mobile.settings.voice.profile.title": "صوتي فقط",
   "mobile.settings.voice.profile.on": "تشغيل",
   "mobile.settings.voice.profile.off": "إيقاف",

@@ -66,7 +66,7 @@ export const messages = {
   "mobile.settings.sessions.title": "Ingelogde apparaten",
   "mobile.settings.sessions.loading": "Sessies laden…",
   "mobile.settings.sessions.refresh": "Sessies vernieuwen",
-  "mobile.settings.sessions.updateFailed": "Kan de accountsessies niet bijwerken. Vernieuw en probeer het opnieuw.",
+  "mobile.settings.sessions.loadFailed": "Kan de ingelogde apparaten niet laden.",
   "mobile.settings.sessions.empty": "Geen actieve accountsessies.",
   "mobile.settings.sessions.row": "{kind} · Laatst actief {date}",
   "mobile.settings.sessions.rowCurrent": "{kind} · Laatst actief {date} · Dit apparaat",
@@ -75,8 +75,11 @@ export const messages = {
   "mobile.settings.sessions.disconnectBody":
     "Dit beëindigt ook de actieve externe verbindingen van het account. Het apparaat kan opnieuw inloggen.",
   "mobile.settings.sessions.disconnect": "Ontkoppelen",
+  "mobile.settings.sessions.disconnectFailed": "Kan het apparaat niet loskoppelen.",
   "mobile.settings.dictation.footer":
     "De taal die je tegen de spraakherkenning van de telefoon spreekt, in een spraakgesprek en bij het dicteren. Automatisch gebruikt de taal van het toetsenbord waarmee je typt, en anders de eerste ondersteunde taal uit de instellingen van je telefoon.",
+  "mobile.settings.dictation.serviceFooter":
+    "De taal die je spreekt, in een spraakgesprek en bij het dicteren. Bij Automatisch herkent de spraakdienst de taal zelf.",
   "mobile.settings.dictation.automatic": "Automatisch",
   "mobile.settings.appearance.title": "Weergave",
   "mobile.settings.appearance.footer": "Systeem volgt de weergave van je apparaat.",
@@ -115,7 +118,7 @@ export const messages = {
   "mobile.settings.appearance.messageColorSaturation": "Verzadiging",
   "mobile.settings.appearance.messageColorLightness": "Lichtheid",
   "mobile.settings.appearance.messageColorFooter":
-    "Met Agentkleur gebruiken je berichten in een agentchat de kleur van die agent. Met Eigen kleur gebruiken je berichten in alle chats de kleur die je kiest. De tekstkleur past zich aan, zodat de tekst leesbaar blijft.",
+    "Met Agentkleur gebruiken je berichten in een agentchat de kleur van die agent. Met Eigen kleur gebruiken je berichten in alle chats de kleur die je kiest. De eigen kleur is de chatkleur van je account: je andere apparaten en de mensen op je servers zien hem ook. De tekstkleur past zich aan, zodat de tekst leesbaar blijft.",
   "mobile.settings.appearance.bubbleStyle": "Ballonstijl",
   "mobile.settings.appearance.bubbleStyleSolid": "Vol",
   "mobile.settings.appearance.bubbleStyleTint": "Tint",
@@ -280,7 +283,6 @@ export const messages = {
   "mobile.settings.notificationRules.channels": "Kanalen",
   "mobile.settings.notificationRules.offline": "Offline",
   "mobile.settings.notificationRules.loadFailed": "Kan de meldingsinstellingen van {server} niet laden.",
-  "mobile.settings.notificationRules.retry": "Opnieuw",
   "mobile.settings.notificationRules.devicesTitle": "Tussen apparaten",
   "mobile.settings.notificationRules.awayOnly": "Alleen naar mijn telefoon sturen als ik weg ben",
   "mobile.settings.notificationRules.awayOnlyHint": "Terwijl je een computer gebruikt, blijft je telefoon stil.",
@@ -431,6 +433,7 @@ export const messages = {
   "mobile.settings.profile.share.caption": "Mijn laatste zes maanden met OpenBot",
   "mobile.settings.profile.share.createFailed": "Kan de afbeelding niet maken.",
   "mobile.settings.profile.share.fileName": "openbot-activiteit.png",
+  "mobile.settings.voice.models.chooseFailed": "Kan niet naar dit model overschakelen. Probeer het opnieuw.",
   "mobile.settings.voice.recognition.whisper": "Whisper large-v3 turbo",
   "mobile.settings.voice.elevenLabs.keyPlaceholder": "sk_…",
   "mobile.settings.voice.pause.title": "Pauze voor verzenden",
@@ -443,6 +446,8 @@ export const messages = {
   "mobile.settings.voice.languages.title": "Voorkeurstalen",
   "mobile.settings.voice.languages.rowFooter":
     "Modellen die deze talen goed kennen, staan bovenaan op de modelpagina's, als voorgesteld.",
+  "mobile.settings.voice.languages.rowFooterDictation":
+    "Modellen die deze talen goed kennen, staan bovenaan op de modelpagina's, als voorgesteld. Stel de taal die je spreekt in bij Dicteertaal.",
   "mobile.settings.voice.languages.search": "Talen zoeken",
   "mobile.settings.voice.languages.chosen": "Jouw talen",
   "mobile.settings.voice.languages.all": "Alle talen",
@@ -523,14 +528,9 @@ export const messages = {
   "mobile.settings.voice.speed.value": "{speed}×",
   "mobile.settings.voice.elevenLabs.recognitionFooter":
     "OpenBot streamt je spraak met een eenmalige token naar ElevenLabs, en ElevenLabs brengt het in rekening op je account. De sleutel blijft op deze telefoon.",
-  "mobile.settings.agents.title": "Agents",
-  "mobile.settings.agents.serversFooter":
-    "Kies een server. Hier staan alleen de servers waar je eigenaar of beheerder bent.",
   "mobile.settings.agents.offline": "Maak verbinding met deze server om de agentinstellingen te wijzigen.",
   "mobile.settings.agents.loadFailed": "De agents konden niet worden gelezen.",
   "mobile.settings.agents.defaults": "Standaarden",
-  "mobile.settings.agents.defaultsFooter": "Agents volgen deze standaarden, tenzij je ze voor een agent wijzigt.",
-  "mobile.settings.agents.value": "Standaard: {value}",
   "mobile.settings.agents.on": "Aan",
   "mobile.settings.agents.off": "Uit",
   "mobile.settings.agents.count": "{on} van {total} aan",
@@ -648,7 +648,8 @@ export const messages = {
   "mobile.settings.invite.loadFailed": "Kan je uitnodigingslink niet laden.",
   "mobile.settings.invite.unavailable": "Uitnodigingslinks zijn niet beschikbaar op deze accountserver.",
   "mobile.settings.voice.cues.title": "Start- en eindgeluiden",
-  "mobile.settings.voice.cues.footer": "Speel een kort geluid af wanneer een spraakgesprek begint en eindigt.",
+  "mobile.settings.voice.cues.footer":
+    "Speel een kort geluid af wanneer een spraakgesprek begint en eindigt, en telkens wanneer jij aan de beurt bent.",
   "mobile.settings.voice.profile.title": "Alleen mijn stem",
   "mobile.settings.voice.profile.on": "Aan",
   "mobile.settings.voice.profile.off": "Uit",

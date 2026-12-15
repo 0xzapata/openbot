@@ -163,7 +163,7 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.sessions.title": "Signed-in devices",
   "mobile.settings.sessions.loading": "Loading sessions…",
   "mobile.settings.sessions.refresh": "Refresh sessions",
-  "mobile.settings.sessions.updateFailed": "Could not update account sessions. Refresh and try again.",
+  "mobile.settings.sessions.loadFailed": "Could not load the signed-in devices.",
   "mobile.settings.sessions.empty": "No active account sessions.",
   "mobile.settings.sessions.row": "{kind} · Last active {date}",
   "mobile.settings.sessions.rowCurrent": "{kind} · Last active {date} · This device",
@@ -172,8 +172,11 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.sessions.disconnectBody":
     "This also ends the account’s active remote connections. The device can sign in again.",
   "mobile.settings.sessions.disconnect": "Disconnect",
+  "mobile.settings.sessions.disconnectFailed": "Could not disconnect the device.",
   "mobile.settings.dictation.footer":
     "The language you speak to the phone recognizer, in a voice conversation and when you dictate. Automatic uses the language of the keyboard you type with, then the first language in your phone settings that it supports.",
+  "mobile.settings.dictation.serviceFooter":
+    "The language you speak, in a voice conversation and when you dictate. Automatic lets the speech service find the language.",
   "mobile.settings.dictation.automatic": "Automatic",
   "mobile.settings.appearance.title": "Appearance",
   "mobile.settings.appearance.footer": "System follows your device’s appearance.",
@@ -212,7 +215,7 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.appearance.messageColorSaturation": "Saturation",
   "mobile.settings.appearance.messageColorLightness": "Lightness",
   "mobile.settings.appearance.messageColorFooter":
-    "With Agent color, your messages in an agent chat use the color of that agent. With Custom color, your messages in all chats use the color that you select. The text color changes so that it stays readable.",
+    "With Agent color, your messages in an agent chat use the color of that agent. With Custom color, your messages in all chats use the color that you select. The custom color is your account chat color: your other devices and the people on your servers see it too. The text color changes so that it stays readable.",
   "mobile.settings.appearance.bubbleStyle": "Bubble style",
   "mobile.settings.appearance.bubbleStyleSolid": "Solid",
   "mobile.settings.appearance.bubbleStyleTint": "Tint",
@@ -376,7 +379,6 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.notificationRules.channels": "Channels",
   "mobile.settings.notificationRules.offline": "Offline",
   "mobile.settings.notificationRules.loadFailed": "Could not load the notification settings of {server}.",
-  "mobile.settings.notificationRules.retry": "Retry",
   "mobile.settings.notificationRules.devicesTitle": "Between devices",
   "mobile.settings.notificationRules.awayOnly": "Send to my phone only when I am away",
   "mobile.settings.notificationRules.awayOnlyHint": "While you use a computer, your phone stays quiet.",
@@ -532,6 +534,7 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.voice.unavailable":
     "This version of the app cannot read replies aloud. Update the app to use a voice conversation.",
   "mobile.settings.voice.removeFailed": "Could not remove it. Try again.",
+  "mobile.settings.voice.models.chooseFailed": "Could not switch to this model. Try again.",
   "mobile.settings.voice.engine.title": "Reply voice",
   "mobile.settings.voice.engine.supertonic": "Supertonic 3",
   "mobile.settings.voice.supertonic.title": "Supertonic 3",
@@ -600,6 +603,8 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.voice.languages.title": "Preferred languages",
   "mobile.settings.voice.languages.rowFooter":
     "Models that know these languages well show first on the model pages, as suggested.",
+  "mobile.settings.voice.languages.rowFooterDictation":
+    "Models that know these languages well show first on the model pages, as suggested. To set the language that you speak, use Dictation language.",
   "mobile.settings.voice.languages.search": "Search languages",
   "mobile.settings.voice.languages.chosen": "Your languages",
   "mobile.settings.voice.languages.all": "All languages",
@@ -716,14 +721,9 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.voice.server.removeFailed": "Could not remove the voice server.",
   "mobile.settings.voice.elevenLabs.recognitionFooter":
     "OpenBot streams your speech to ElevenLabs with a single-use token, and ElevenLabs bills your account. The key stays on this phone.",
-  "mobile.settings.agents.title": "Agents",
-  "mobile.settings.agents.serversFooter":
-    "Choose a server. Only the servers where you are an owner or admin show here.",
   "mobile.settings.agents.offline": "Connect to this server to change its agent settings.",
   "mobile.settings.agents.loadFailed": "The agents could not be read.",
   "mobile.settings.agents.defaults": "Defaults",
-  "mobile.settings.agents.defaultsFooter": "Agents follow these defaults, unless you change them for an agent.",
-  "mobile.settings.agents.value": "Default: {value}",
   "mobile.settings.agents.on": "On",
   "mobile.settings.agents.off": "Off",
   "mobile.settings.agents.count": "{on} of {total} on",
@@ -840,7 +840,8 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.invite.loadFailed": "Could not load your invite link.",
   "mobile.settings.invite.unavailable": "Invite links are not available on this account server.",
   "mobile.settings.voice.cues.title": "Start and end sounds",
-  "mobile.settings.voice.cues.footer": "Play a short sound when a voice conversation starts and when it ends.",
+  "mobile.settings.voice.cues.footer":
+    "Play a short sound when a voice conversation starts, when it ends, and each time it is your turn to speak.",
   "mobile.settings.voice.profile.title": "Only my voice",
   "mobile.settings.voice.profile.on": "On",
   "mobile.settings.voice.profile.off": "Off",

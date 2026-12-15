@@ -2,15 +2,8 @@ import type { MobileTranslate } from "@openbot/i18n/mobile";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Spinner, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import CircleAlert from "lucide-react-native/icons/circle-alert";
-import CircleArrowDown from "lucide-react-native/icons/circle-arrow-down";
-import CircleCheck from "lucide-react-native/icons/circle-check";
-import Cloud from "lucide-react-native/icons/cloud";
-import Server from "lucide-react-native/icons/server";
-import Smartphone from "lucide-react-native/icons/smartphone";
-import Square from "lucide-react-native/icons/square";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import Animated, {
   FadeIn,
   FadeOut,
@@ -24,11 +17,14 @@ import { create } from "zustand";
 import { localeName } from "@/features/chat/model/language-names";
 import { HeaderChoiceMenu } from "@/features/settings/components/header-choice-menu";
 import { SettingsContent, SettingsNote, SettingsSection } from "@/features/settings/components/settings-content";
+import { SaveError } from "@/shared/components/save-error";
 import { SheetFormField } from "@/shared/components/sheet-form-field";
 import { haptics } from "@/shared/lib/haptics";
 import { useReducedMotion } from "@/shared/lib/motion";
 import { isIOS } from "@/shared/lib/platform";
+import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
+import { CircleAlert, CircleArrowDown, CircleCheck, Cloud, Server, Smartphone, Square } from "@/shared/ui/icons";
 import type { ModelState } from "../model/model-download";
 import { checkRecognitionModels, isLocalRecognition, localRecognitionSupported } from "../model/recognition-models";
 import {
@@ -124,12 +120,17 @@ async function saveChoice(model: VoiceModel): Promise<void> {
   else await saveVoiceSettings({ engine: "elevenlabs", elevenLabsModel: model.id });
 }
 
-function choose(model: VoiceModel, onError: () => void) {
+type ModelFailure = (action: "choose" | "remove", cause: unknown) => void;
+
+function choose(model: VoiceModel, onError: ModelFailure) {
   void haptics.selection();
-  void saveChoice(model).then(() => {
-    if (model.setup === "elevenlabs" && model.kind === "speak" && !useVoiceSettings.getState().elevenLabsVoice)
-      router.push({ pathname: "/settings/voice-choice", params: { engine: "elevenlabs" } });
-  }, onError);
+  void saveChoice(model).then(
+    () => {
+      if (model.setup === "elevenlabs" && model.kind === "speak" && !useVoiceSettings.getState().elevenLabsVoice)
+        router.push({ pathname: "/settings/voice-choice", params: { engine: "elevenlabs" } });
+    },
+    (cause: unknown) => onError("choose", cause),
+  );
 }
 
 function openSetup(model: VoiceModel) {
@@ -141,21 +142,22 @@ function openSetup(model: VoiceModel) {
     router.push({ pathname: "/settings/voice-model-setup", params: { model: model.setup } });
 }
 
-function download(model: VoiceModel, onError: () => void) {
+function download(model: VoiceModel, onError: ModelFailure) {
   const files = model.download;
   if (!files) return;
   void haptics.selection();
   void files.download().then(() => {
-    if (files.useModel.getState().phase === "ready") void saveChoice(model).catch(onError);
+    if (files.useModel.getState().phase === "ready")
+      void saveChoice(model).catch((cause: unknown) => onError("choose", cause));
   });
 }
 
-function remove(model: VoiceModel, onError: () => void) {
+function remove(model: VoiceModel, onError: ModelFailure) {
   const files = model.download;
   if (!files) return;
   const { t } = currentText();
   const listen = model.kind === "listen";
-  Alert.alert(
+  showConfirmSheet(
     t(listen ? "mobile.settings.voice.recognition.removeTitle" : "mobile.settings.voice.supertonic.removeTitle"),
     t(listen ? "mobile.settings.voice.recognition.removeBody" : "mobile.settings.voice.supertonic.removeBody"),
     [
@@ -163,7 +165,7 @@ function remove(model: VoiceModel, onError: () => void) {
       {
         text: t("mobile.settings.voice.supertonic.remove"),
         style: "destructive",
-        onPress: () => void files.remove().catch(onError),
+        onPress: () => void files.remove().catch((cause: unknown) => onError("remove", cause)),
       },
     ],
   );
@@ -303,7 +305,7 @@ function ModelDetails({
 }: {
   model: VoiceModel;
   languages: readonly string[];
-  onError: () => void;
+  onError: ModelFailure;
 }) {
   const { t, format } = useText();
   const reduced = useReducedMotion();
@@ -428,7 +430,7 @@ function ModelRow({
   languages: readonly string[];
   open: boolean;
   onToggle: () => void;
-  onError: () => void;
+  onError: ModelFailure;
 }) {
   const { t } = useText();
   const reduced = useReducedMotion();
@@ -518,13 +520,16 @@ export function VoiceModelsScreen() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; cause: unknown } | null>(null);
   const words = search.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
   useEffect(() => {
     checkRecognitionModels();
   }, []);
-  const onError = () => {
-    setError(currentText().t("mobile.settings.saveFailed"));
+  const onError: ModelFailure = (action, cause) => {
+    setError({
+      text: t(action === "remove" ? "mobile.settings.voice.removeFailed" : "mobile.settings.voice.models.chooseFailed"),
+      cause,
+    });
     void haptics.notification("error");
   };
   const shown = useFilteredModels(kind, filter, words);
@@ -606,11 +611,7 @@ export function VoiceModelsScreen() {
       ) : words.length > 0 ? (
         <SettingsNote>{t("mobile.settings.voice.models.noMatches")}</SettingsNote>
       ) : null}
-      {error ? (
-        <Typography.Paragraph accessibilityRole="alert" type="body-xs" className="px-4 text-danger-text">
-          {error}
-        </Typography.Paragraph>
-      ) : null}
+      <SaveError error={error?.text ?? null} cause={error?.cause} className="px-4" />
     </SettingsContent>
   );
 }
